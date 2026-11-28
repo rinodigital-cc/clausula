@@ -27,7 +27,7 @@ export function SiteFooter() {
         <div className="cols">
           <div className="stack-sm" style={{ maxWidth: 380 }}>
             <Wordmark size={22} onDark />
-            <p style={{ fontSize: "var(--text-sm)", color: "#b8c6dc" }}>{BRAND.promise}</p>
+            <p style={{ fontSize: "var(--text-sm)", color: "#d9ccc2" }}>{BRAND.promise}</p>
           </div>
           <nav aria-label="Rodapé">
             <Link href="/#como-funciona">Como funciona</Link>
@@ -36,7 +36,7 @@ export function SiteFooter() {
             <Link href="/privacidade">Privacidade</Link>
           </nav>
         </div>
-        <p style={{ fontSize: "var(--text-xs)", color: "#8fa1bd", maxWidth: "80ch" }}>
+        <p style={{ fontSize: "var(--text-xs)", color: "#bfaea4", maxWidth: "80ch" }}>
           {BRAND.name} é uma ferramenta de apoio à consulta para corretores de seguros. Não é seguradora nem corretora, não
           presta aconselhamento jurídico e não garante cobertura. As respostas mostram a fonte para que o corretor confira e decida.
         </p>

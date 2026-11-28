@@ -20,7 +20,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
             <blockquote>“…estão cobertos os danos causados ao imóvel por <mark>queda de raio dentro do terreno</mark>, desde que…”</blockquote>
           </figure>
         </div>
-        <p className="descr" style={{ fontSize: "var(--text-sm)", color: "#a9bedd" }}>{BRAND.descriptor}</p>
+        <p className="descr" style={{ fontSize: "var(--text-sm)", color: "#d9ccc2" }}>{BRAND.descriptor}</p>
       </aside>
       <main id="conteudo" className="auth-main">{children}</main>
     </div>

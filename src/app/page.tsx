@@ -91,7 +91,7 @@ export default function HomePage() {
         <section className="section section-dark">
           <div className="container stack">
             <h2>Menos dúvida. Mais clareza. Mais segurança para orientar o cliente.</h2>
-            <p style={{ maxWidth: "62ch", fontSize: "var(--text-lg)", color: "#d6e2f3" }}>
+            <p style={{ maxWidth: "62ch", fontSize: "var(--text-lg)", color: "#e8ddd3" }}>
               Condições gerais, manuais e procedimentos estão espalhados por várias seguradoras. A {BRAND.name} aproxima essa
               informação de quem atende o cliente, sem tirar do corretor a palavra final.
             </p>

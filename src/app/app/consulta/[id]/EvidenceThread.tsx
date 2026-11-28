@@ -90,8 +90,8 @@ function EvidenceDrawing({ hasSource }: { hasSource: boolean }) {
     <svg className="evidence-thread" aria-hidden="true" width="100%" height="100%">
       <defs>
         <linearGradient id="ev-grad" gradientUnits="userSpaceOnUse" x1={geo.x1} y1={0} x2={geo.x2} y2={0}>
-          <stop offset="0" stopColor="#0f6e68" stopOpacity="0.95" />
-          <stop offset="1" stopColor="#12a08f" stopOpacity="0.55" />
+          <stop offset="0" stopColor="#a65b32" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#f5b544" stopOpacity="0.55" />
         </linearGradient>
       </defs>
       <path className={settled ? undefined : "draw"} d={geo.d} style={{ ["--len" as string]: geo.len }} />
