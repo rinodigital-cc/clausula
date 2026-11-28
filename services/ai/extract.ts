@@ -5,8 +5,6 @@
  * incompatibilidade da biblioteca de PDF com o empacotador do Next; manter a
  * extração fora do bundle web elimina essa classe de problema.
  */
-import path from "node:path";
-import { createRequire } from "node:module";
 
 export type ExtractedPdf = { pages: string[]; pageCount: number };
 
@@ -19,11 +17,23 @@ export class ExtractionError extends Error {
 
 type TextItem = { str: string; transform: number[]; hasEOL?: boolean };
 
+/**
+ * Carrega o worker do pdf.js no próprio processo. Import estático: o
+ * empacotador da Vercel inclui o arquivo na função (antes, o caminho era
+ * resolvido em tempo de execução e o arquivo não ia para o pacote:
+ * "Cannot find module 'pdfjs-dist/legacy/build/pdf.worker.mjs'").
+ */
+let workerReady: Promise<void> | null = null;
+function ensurePdfWorker(): Promise<void> {
+  workerReady ??= import("pdfjs-dist/legacy/build/pdf.worker.mjs").then((worker) => {
+    (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = worker;
+  });
+  return workerReady;
+}
+
 export async function extractPdf(data: Uint8Array): Promise<ExtractedPdf> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const require = createRequire(__filename);
-  const workerPath = require.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs");
-  pdfjs.GlobalWorkerOptions.workerSrc = path.toNamespacedPath(workerPath);
+  await ensurePdfWorker();
 
   let doc;
   try {
