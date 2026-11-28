@@ -44,6 +44,7 @@ Migração 0018 (aditiva) · 9 templates + texto simples · webhook Resend assin
 | Vercel | Equipe RINODESIGN no **plano Hobby**; 21 variáveis só para `apoia/redesign-fluida`; faltam `RESEND_API_KEY`, `SUPABASE_AUTH_SECRET_KEY` e conexões diretas do banco |
 | Desempenho | Gateway do banco ~1,8–2,1 s por consulta; funções rodavam em `iad1` (EUA) com banco em São Paulo. Região das funções mudada para **gru1 (São Paulo)** em 27/11 (vale a partir da próxima publicação). Próximo passo: conexões diretas |
 | Defeito antigo | Upload de documento falhava: `gen_random_bytes(integer) does not exist`. Causa: 0017 liberou `extensions` só para bootstrap/platform. **0019** aplicada no Supabase (registrada) e no código; corrige também a produção, que usa o mesmo banco |
+| Defeito antigo 2 | Processamento de PDF falhava na Vercel: `Cannot find module 'pdfjs-dist/legacy/build/pdf.worker.mjs'` (arquivo não ia no pacote). Corrigido com import estático; confirmado que o arquivo entra no pacote de `/api/queues/processar`; 78/78 integração. Upload em si já funciona (2 documentos recebidos às 22:52 e 22:58) |
 | Domínios | `homolog.apoiaseguro.com.br` → branch de homologação (falta CNAME no Registro.br). `apoiaseguro.com.br` e `app.` → **Produção** (versão antiga, mesmo banco de homologação; não alterada) |
 
 ## 4. Bloqueios (dependem de autorização/login pessoal)
@@ -72,7 +73,7 @@ Migração 0018 (aditiva) · 9 templates + texto simples · webhook Resend assin
 | Deploy de homologação acessível | Confirmado e testado (URL da Vercel; `homolog.apoiaseguro.com.br` ainda sem DNS) |
 | Testes com evidências reais | Parcialmente funcional (CI + E2E verdes; fluxo de e-mail real pendente) |
 | Dados existentes preservados | Confirmado (contagens iguais antes e depois da migração 0018) |
-| Produção não alterada | Confirmado |
+| Produção não alterada | Código de produção não alterado. Atenção: produção usa o mesmo banco da homologação, então recebeu as mudanças aditivas 0018/0019 (a 0019 corrige o upload lá também), e a região gru1 vale para a próxima publicação de qualquer ambiente |
 | Custo adicional R$ 0 | Confirmado |
 
 **Conclusão: 5 de 16 critérios confirmados e testados (31%).** A entrega NÃO está concluída: falta o e-mail real (Resend + DNS).
