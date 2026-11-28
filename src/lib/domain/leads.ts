@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { withPublic } from "@/lib/db/client";
+import { withPublic, runtimeEnabled } from "@/lib/db/client";
 
 /**
  * Captação de interessados do site público. Destino real: tabela `leads`,
@@ -47,7 +47,7 @@ export async function submitLead(input: LeadInput): Promise<LeadResult> {
   const salt = process.env.SESSION_SECRET ?? "apoia";
   const ipHash = input.ip ? createHash("sha256").update(salt + input.ip).digest("hex").slice(0, 32) : null;
 
-  if (!process.env.PUBLIC_DATABASE_URL) {
+  if (!process.env.PUBLIC_DATABASE_URL && !runtimeEnabled()) {
     const base = (process.env.SUPABASE_URL ?? process.env.SUPABASE_AUTH_URL ?? "").replace(/\/$/, "");
     if (!base) throw new Error("Supabase URL não configurada");
     const response = await fetch(base + "/functions/v1/public-lead", {

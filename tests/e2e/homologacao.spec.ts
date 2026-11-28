@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 
+function uid(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
 async function login(page: Page, email = "ana@aurora.test") {
   await page.goto("/entrar");
   await page.getByLabel("E-mail", { exact: true }).fill(email);
@@ -81,15 +85,16 @@ test("administrador de corretora não acessa a plataforma", async ({ page }) => 
 test("operador cria corretora, reemite convite, suspende e reativa", async ({ page, browser }) => {
   await login(page, "operacao@apoia.test");
   await page.getByRole("link", { name: "Nova corretora", exact: true }).click();
-  await page.getByLabel("Nome da corretora").fill("Corretora E2E (SIMULAÇÃO)");
-  await page.getByLabel("E-mail do responsável").fill("dono@e2e.test");
+  const run = uid();
+  await page.getByLabel("Nome da corretora").fill(`Corretora E2E ${run} (SIMULAÇÃO)`);
+  await page.getByLabel("E-mail do responsável").fill(`dono-${run}@e2e.test`);
   await page.getByRole("button", { name: "Criar corretora", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Corretora criada", exact: true })).toBeVisible();
   await expect(page.getByText("começa em modo teste")).toBeVisible();
   await expect(page.getByText("E-mail não configurado neste ambiente")).toBeVisible();
   const original = await page.locator("code").innerText();
   await page.getByRole("link", { name: "Ver corretoras", exact: true }).click();
-  const row = page.getByRole("row").filter({ hasText: "Corretora E2E (SIMULAÇÃO)" });
+  const row = page.getByRole("row").filter({ hasText: `Corretora E2E ${run} (SIMULAÇÃO)` });
   await expect(row.getByText("Não enviado · sem provedor", { exact: true })).toBeVisible();
   await row.getByText("Reenviar convite", { exact: true }).click();
   await row.getByRole("button", { name: "Enviar novo convite" }).click();
@@ -118,9 +123,10 @@ test("operador cria corretora, reemite convite, suspende e reativa", async ({ pa
 });
 
 test("contato do site aparece no painel e pode ser qualificado", async ({ page }) => {
+  const lead = `interessada-${uid()}@e2e.test`;
   await page.goto("/contato");
   await page.getByLabel("Seu nome", { exact: true }).fill("Interessada (SIMULAÇÃO)");
-  await page.getByLabel("E-mail profissional").fill("interessada@e2e.test");
+  await page.getByLabel("E-mail profissional").fill(lead);
   await page.getByRole("checkbox").check();
   // O formulário exige pelo menos 2,5 segundos de preenchimento humano.
   await page.waitForTimeout(2600);
@@ -128,7 +134,7 @@ test("contato do site aparece no painel e pode ser qualificado", async ({ page }
   await expect(page.getByRole("status")).toContainText("Recebemos seu contato");
   await login(page, "operacao@apoia.test");
   await page.getByRole("link", { name: "Interessados", exact: true }).click();
-  const row = page.getByRole("row").filter({ hasText: "interessada@e2e.test" });
+  const row = page.getByRole("row").filter({ hasText: lead });
   await row.getByRole("combobox").selectOption("qualified");
   await row.getByRole("button", { name: "Salvar situação" }).click();
   await expect(row.getByRole("combobox")).toHaveValue("qualified");
@@ -137,15 +143,18 @@ test("contato do site aparece no painel e pode ser qualificado", async ({ page }
 test("PDF enviado pela administração é processado pelo worker", async ({ page }) => {
   await login(page);
   await page.goto("/admin/biblioteca?enviar=1");
-  await page.getByLabel("Arquivo PDF").setInputFiles("tests/fixtures/pdfs/atlantica-residencial-v2.pdf");
-  await page.getByLabel("Título", { exact: true }).fill("Upload E2E (SIMULAÇÃO)");
+  const run = uid();
+  // Bytes únicos por execução (a biblioteca recusa arquivo idêntico, de propósito).
+  const pdf = Buffer.concat([readFileSync("tests/fixtures/pdfs/atlantica-residencial-v2.pdf"), Buffer.from(`\n%e2e-${run}\n`)]);
+  await page.getByLabel("Arquivo PDF").setInputFiles({ name: `atlantica-${run}.pdf`, mimeType: "application/pdf", buffer: pdf });
+  await page.getByLabel("Título", { exact: true }).fill(`Upload E2E ${run} (SIMULAÇÃO)`);
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Enviar documento", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/biblioteca\//);
   execFileSync(process.execPath, ["--import", "tsx", "services/worker/index.ts", "--once"], { env: process.env, stdio: "pipe" });
   await page.reload();
   await expect(page.locator(".page-head")).toContainText("Pronto");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Upload E2E (SIMULAÇÃO)");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Upload E2E ${run} (SIMULAÇÃO)`);
 });
 
 test("acessibilidade das telas públicas, consulta e plataforma", async ({ page }) => {

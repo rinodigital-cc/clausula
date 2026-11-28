@@ -1,10 +1,8 @@
-import { withPublic } from "@/lib/db/client";
+import { withPublic, dbMode } from "@/lib/db/client";
 import { emailProviderConfigured } from "../../../../services/worker/email";
 import { generativeAvailable } from "../../../../services/ai/answer";
 
 export const dynamic = "force-dynamic";
-
-const DB_VARS = ["DATABASE_URL", "BOOTSTRAP_DATABASE_URL", "PLATFORM_DATABASE_URL", "WORKER_DATABASE_URL", "PUBLIC_DATABASE_URL"];
 
 /**
  * Verificação de saúde. Diagnóstico sem segredo: apenas o MODO de cada
@@ -20,11 +18,10 @@ export async function GET() {
     db = false;
     console.error(JSON.stringify({ event: "health_db_failed", message: e instanceof Error ? e.message.slice(0, 200) : String(e) }));
   }
-  const direct = DB_VARS.filter((v) => !!process.env[v]).length;
   const body = {
     ok: db,
     db: db ? "ok" : "indisponivel",
-    modo_banco: direct === DB_VARS.length ? "direto" : direct === 0 ? "gateway" : "misto",
+    modo_banco: dbMode(),
     email: emailProviderConfigured() ? "provedor" : "pendente",
     auth: process.env.AUTH_PROVIDER === "supabase" ? "supabase" : "legado",
     ia: generativeAvailable() ? "generativa" : "literal",

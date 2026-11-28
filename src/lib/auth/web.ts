@@ -6,6 +6,7 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { withBootstrap } from "@/lib/db/client";
+import { createHash } from "node:crypto";
 import { resolveSession, type Session } from "@/lib/auth/session";
 import { hashToken, newToken, verifyPassword } from "@/lib/auth/password";
 import { can, type Action, type Role } from "@/lib/authz/policy";
@@ -35,11 +36,15 @@ export type CurrentUser = {
 export type Membership = { orgId: string; orgName: string; role: Role; orgStatus: string };
 
 // ---------------------------------------------------------------------------
-// Limite de tentativas de login por e-mail (memória do processo).
-// Defesa simples contra adivinhação; não substitui limite na borda.
+// Limite de tentativas de login por e-mail: primeira barreira em memória do
+// processo e barreira definitiva no banco (consume_email_limit).
 // ---------------------------------------------------------------------------
 const attempts = new Map<string, { count: number; until: number }>();
 const MAX_ATTEMPTS = 6;
+const LOGIN_LIMIT = (() => {
+  const n = Number(process.env.LOGIN_LIMIT_PER_15MIN ?? 10);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 10;
+})();
 const WINDOW_MS = 15 * 60 * 1000;
 
 function throttled(email: string): boolean {
@@ -58,6 +63,14 @@ export async function login(emailRaw: string, password: string): Promise<LoginRe
   const email = (emailRaw ?? "").trim().toLowerCase();
   if (!email || !password) return { ok: false, error: "Informe e-mail e senha." };
   if (throttled(email)) {
+    return { ok: false, error: "Muitas tentativas. Espere 15 minutos ou redefina a senha." };
+  }
+  // Limite persistente (vale entre instâncias serverless): 10 tentativas por
+  // e-mail a cada 15 minutos, contadas no banco.
+  const key = `login:${createHash("sha256").update(email).digest("hex").slice(0, 32)}`;
+  const [allowed] = await withBootstrap("limite de login", (db) =>
+    db<{ ok: boolean }[]>`SELECT consume_email_limit(${key}, ${LOGIN_LIMIT}, interval '15 minutes') AS ok`);
+  if (!allowed?.ok) {
     return { ok: false, error: "Muitas tentativas. Espere 15 minutos ou redefina a senha." };
   }
 

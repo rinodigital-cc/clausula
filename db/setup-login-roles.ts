@@ -50,7 +50,26 @@ async function main() {
   }
 }
 
+/**
+ * Credencial única de runtime (DATABASE_URL_RUNTIME): NOINHERIT — sem nenhum
+ * privilégio próprio — e membro dos cinco papéis; a aplicação assume o papel
+ * de cada operação com SET LOCAL ROLE dentro da transação.
+ * Criada só se DB_PASSWORD_RUNTIME estiver definida.
+ */
+async function runtimeRole() {
+  const password = process.env.DB_PASSWORD_RUNTIME;
+  if (!password) return;
+  if (password.length < 16) throw new Error("DB_PASSWORD_RUNTIME curta (mínimo 16 caracteres).");
+  const exists = await sql`SELECT 1 FROM pg_roles WHERE rolname = 'apoia_runtime'`;
+  if (exists.length === 0) await sql.unsafe(`CREATE ROLE apoia_runtime LOGIN NOINHERIT NOBYPASSRLS`);
+  await sql.unsafe(`ALTER ROLE apoia_runtime NOINHERIT NOBYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE`);
+  for (const [, group] of ROLES) await sql.unsafe(`GRANT ${group} TO apoia_runtime`);
+  await sql.unsafe(`ALTER ROLE apoia_runtime PASSWORD '${password.replace(/'/g, "''")}'`);
+  console.log("ok  apoia_runtime → app_* (SET LOCAL ROLE)");
+}
+
 main()
+  .then(runtimeRole)
   .catch((e) => {
     console.error("FALHOU:", e.message);
     process.exitCode = 1;
