@@ -391,7 +391,10 @@ async function main() {
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const port = (server.server.address() as { port: number }).port;
     const env = { SMTP_HOST: "127.0.0.1", SMTP_PORT: String(port), SMTP_USER: "acesso@apoia.teste", SMTP_PASS: "senha-de-app", EMAIL_FROM: "Vera.ia <acesso@apoia.teste>" };
-    const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+    // O ambiente de CI usa EMAIL_TRANSPORT=file; aqui o SMTP precisa ser o provedor.
+    const cleared = ["EMAIL_TRANSPORT", "RESEND_API_KEY"];
+    const saved = Object.fromEntries([...Object.keys(env), ...cleared].map((k) => [k, process.env[k]]));
+    for (const k of cleared) delete process.env[k];
     Object.assign(process.env, env);
     try {
       const [one] = await admin<{ id: string; to: string; subject: string }[]>`
