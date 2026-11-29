@@ -14,7 +14,7 @@
   --sunken: #eee1d5;
   --line: #e6d5c8;
   --line-strong: #c9ad9e;
-  --ring: rgba(15, 30, 60, 0.06); 
+  --ring: rgba(64, 28, 40, 0.06); 
   --aura-blue: rgba(242, 100, 69, 0.16);
   --aura-green: rgba(245, 181, 68, 0.12);
 
@@ -55,9 +55,9 @@
   --danger: #b42318;
   --danger-bg: #fdecea;
   --danger-line: #f1c4bf;
-  --info-ink: #1f4e79;
-  --info-bg: #eef4fb;
-  --info-line: #c7d9ee;
+  --info-ink: #5a2f3c;
+  --info-bg: #f6ece8;
+  --info-line: #e6cfc8;
 
   
   --font-sans: InterVariable, "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;

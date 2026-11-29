@@ -5,6 +5,9 @@
  *   domínio VERIFICADO). "sent" significa ACEITO pelo provedor; a entrega
  *   só é registrada quando o provedor informar "delivered" (webhook ou
  *   consulta em syncDeliveryStatus).
+ * - SMTP_HOST + SMTP_USER + SMTP_PASS + EMAIL_FROM → envia por SMTP
+ *   autenticado (ex.: Google Workspace, smtp.gmail.com:465 com senha de app).
+ *   "sent" = aceito pelo servidor SMTP; não há confirmação de entrega.
  * - EMAIL_TRANSPORT=file (somente desenvolvimento) → grava .eml e marca
  *   "skipped": nada é dado como enviado sem ter sido enviado.
  * - Na Vercel sem provedor, as mensagens ficam pendentes (nunca descartadas).
@@ -22,8 +25,61 @@ type Result = { sent: number; skipped: number; failed: number; deferred: number 
 const RESEND_API = "https://api.resend.com";
 const MAX_ATTEMPTS = 5;
 
+export function smtpConfigured(): boolean {
+  return !!process.env.SMTP_HOST && !!process.env.SMTP_USER && !!process.env.SMTP_PASS;
+}
+
 export function emailProviderConfigured(): boolean {
-  return process.env.EMAIL_TRANSPORT !== "file" && !!process.env.RESEND_API_KEY && !!process.env.EMAIL_FROM;
+  if (process.env.EMAIL_TRANSPORT === "file" || !process.env.EMAIL_FROM) return false;
+  return !!process.env.RESEND_API_KEY || smtpConfigured();
+}
+
+/** Qual provedor envia: Resend tem prioridade (tem confirmação de entrega). */
+export function emailProviderName(): "resend" | "smtp" | null {
+  if (!emailProviderConfigured()) return null;
+  return process.env.RESEND_API_KEY ? "resend" : "smtp";
+}
+
+type SmtpTransport = { sendMail(o: Record<string, unknown>): Promise<{ messageId?: string }> };
+let smtpTransport: { key: string; t: SmtpTransport } | null = null;
+async function smtp(timeoutMs: number): Promise<SmtpTransport> {
+  const host = process.env.SMTP_HOST ?? "";
+  const port = Number(process.env.SMTP_PORT ?? 465);
+  const { createHash } = await import("node:crypto");
+  const key = createHash("sha256").update(`${host}\n${port}\n${process.env.SMTP_USER}\n${process.env.SMTP_PASS}`).digest("hex");
+  if (smtpTransport?.key === key) return smtpTransport.t;
+  const nodemailer = await import("nodemailer");
+  const local = host === "127.0.0.1" || host === "localhost";
+  const t = nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    requireTLS: port !== 465 && !local,
+    ignoreTLS: local,
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+    connectionTimeout: timeoutMs,
+    greetingTimeout: timeoutMs,
+    socketTimeout: timeoutMs,
+  }) as unknown as SmtpTransport;
+  smtpTransport = { key, t };
+  return t;
+}
+
+/**
+ * Definitivo só quando o servidor recusa ESTA mensagem (destinatário ou
+ * conteúdo, 5xx). Falha de autenticação, rede ou 4xx: tentar de novo — senha
+ * errada se corrige na configuração e as mensagens não podem se perder.
+ */
+export function isPermanentSmtp(e: unknown): boolean {
+  const err = e as { responseCode?: number; code?: string };
+  const code = Number(err?.responseCode ?? 0);
+  return code >= 500 && code < 600 && (err?.code === "EENVELOPE" || err?.code === "EMESSAGE");
+}
+
+function smtpErrorMessage(e: unknown): string {
+  const err = e as { responseCode?: number; code?: string; message?: string };
+  const msg = (err?.message ?? String(e)).replace(/\s+/g, " ");
+  return `SMTP ${err?.responseCode ?? err?.code ?? "erro"} — ${msg}`.replace(/[\w.+-]+@[\w.-]+/g, "***@***").slice(0, 300);
 }
 
 export function dailyCap(): number {
@@ -86,6 +142,40 @@ export async function dispatchEmails(sqlInput: SqlInput, limit = 20, onlyIds?: s
                    last_error = 'Limite diário de envios da plataforma atingido; nova tentativa automática.'
             WHERE id = ${m.id} AND status = 'pending'`;
           result.deferred++;
+          continue;
+        }
+        if (emailProviderName() === "smtp") {
+          try {
+            const transport = await smtp(timeoutMs);
+            const domain = (process.env.EMAIL_FROM ?? "").match(/@([^>\s]+)/)?.[1] ?? "localhost";
+            const info = await transport.sendMail({
+              from: process.env.EMAIL_FROM,
+              to: m.to_email,
+              subject: m.subject,
+              html: m.body_html,
+              text: m.body_text,
+              messageId: `<${m.id}@${domain}>`,
+              ...(process.env.EMAIL_REPLY_TO ? { replyTo: process.env.EMAIL_REPLY_TO } : {}),
+            });
+            await sql`
+              UPDATE email_outbox SET status = 'sent', sent_at = now(), attempts = attempts + 1, last_error = NULL,
+                     provider = 'smtp', provider_message_id = ${info.messageId ?? null},
+                     delivery_status = 'accepted', last_event_at = now(), next_attempt_at = NULL
+              WHERE id = ${m.id}`;
+            budget--;
+            console.info(JSON.stringify({ event: "email_accepted", outbox: m.id, provider: "smtp" }));
+            result.sent++;
+          } catch (e) {
+            const permanent = isPermanentSmtp(e);
+            const final = permanent || m.attempts + 1 >= MAX_ATTEMPTS;
+            await sql`
+              UPDATE email_outbox SET attempts = attempts + 1, last_error = ${smtpErrorMessage(e)},
+                     status = ${final ? "failed" : "pending"}, delivery_status = ${final ? "failed" : null}::text,
+                     next_attempt_at = ${final ? null : new Date(Date.now() + backoffMinutes(m.attempts) * 60_000)}::timestamptz
+              WHERE id = ${m.id}`;
+            console.error(JSON.stringify({ event: "email_dispatch_failed", outbox: m.id, provider: "smtp", permanent }));
+            result.failed++;
+          }
           continue;
         }
         const res = await fetch(`${RESEND_API}/emails`, {

@@ -378,6 +378,56 @@ async function main() {
   const disp = await dispatchEmails(worker, 100);
   check("E01", "sem provedor configurado, e-mails NÃO são marcados como enviados", disp.sent === 0 && disp.skipped > 0, disp);
 
+  // ---------------------------------------------------------------- SMTP (Google Workspace)
+  {
+    const { SMTPServer } = await import("smtp-server");
+    const received: { to: string[]; raw: string }[] = [];
+    const server = new SMTPServer({
+      authOptional: false, allowInsecureAuth: true, disabledCommands: ["STARTTLS"],
+      onAuth(auth, _s, cb) { return auth.username === "acesso@apoia.teste" && auth.password === "senha-de-app" ? cb(null, { user: 1 }) : cb(new Error("Invalid login")); },
+      onRcptTo(addr, _s, cb) { return addr.address.startsWith("recusado") ? cb(Object.assign(new Error("Mailbox unavailable"), { responseCode: 550 })) : cb(); },
+      onData(stream, sess, cb) { let raw = ""; stream.on("data", (c) => (raw += c)); stream.on("end", () => { received.push({ to: sess.envelope.rcptTo.map((r) => r.address), raw }); cb(); }); },
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.server.address() as { port: number }).port;
+    const env = { SMTP_HOST: "127.0.0.1", SMTP_PORT: String(port), SMTP_USER: "acesso@apoia.teste", SMTP_PASS: "senha-de-app", EMAIL_FROM: "Vera.ia <acesso@apoia.teste>" };
+    // O ambiente de CI usa EMAIL_TRANSPORT=file; aqui o SMTP precisa ser o provedor.
+    const cleared = ["EMAIL_TRANSPORT", "RESEND_API_KEY"];
+    const saved = Object.fromEntries([...Object.keys(env), ...cleared].map((k) => [k, process.env[k]]));
+    for (const k of cleared) delete process.env[k];
+    Object.assign(process.env, env);
+    try {
+      const [one] = await admin<{ id: string; to: string; subject: string }[]>`
+        UPDATE email_outbox SET status = 'pending', attempts = 0, last_error = NULL, next_attempt_at = NULL
+        WHERE id = (SELECT id FROM email_outbox ORDER BY created_at LIMIT 1) RETURNING id, to_email::text AS to, subject`;
+      const d1 = await dispatchEmails(worker, 10, [one!.id]);
+      const [row] = await admin<{ status: string; provider: string; delivery_status: string }[]>`SELECT status, provider, delivery_status FROM email_outbox WHERE id = ${one!.id}`;
+      const msg = received[0];
+      check("E12", "SMTP: e-mail sai pelo servidor autenticado, com destinatário, assunto e versão HTML",
+        d1.sent === 1 && row?.status === "sent" && row?.provider === "smtp" && row?.delivery_status === "accepted"
+        && !!msg && msg.to[0] === one!.to && /text\/html/.test(msg.raw) && msg.raw.includes(`<${one!.id}@apoia.teste>`), { d1, row, n: received.length });
+
+      const [bad] = await admin<{ id: string }[]>`
+        UPDATE email_outbox SET status = 'pending', attempts = 0, to_email = 'recusado@x.teste', next_attempt_at = NULL
+        WHERE id = (SELECT id FROM email_outbox WHERE id <> ${one!.id} ORDER BY created_at LIMIT 1) RETURNING id`;
+      const d2 = await dispatchEmails(worker, 10, [bad!.id]);
+      const [br] = await admin<{ status: string; last_error: string }[]>`SELECT status, last_error FROM email_outbox WHERE id = ${bad!.id}`;
+      check("E13", "SMTP: destinatário recusado (550) falha de vez, sem expor o endereço no erro",
+        d2.failed === 1 && br?.status === "failed" && !br.last_error.includes("recusado@"), br);
+
+      process.env.SMTP_PASS = "senha-errada";
+      const [again] = await admin<{ id: string }[]>`
+        UPDATE email_outbox SET status = 'pending', attempts = 0, next_attempt_at = NULL WHERE id = ${one!.id} RETURNING id`;
+      const d3 = await dispatchEmails(worker, 10, [again!.id]);
+      const [ar] = await admin<{ status: string; next: boolean }[]>`SELECT status, next_attempt_at IS NOT NULL AS next FROM email_outbox WHERE id = ${one!.id}`;
+      check("E14", "SMTP: senha errada NÃO perde a mensagem (fica pendente para nova tentativa)",
+        d3.failed === 1 && ar?.status === "pending" && ar?.next === true, ar);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  }
+
   // Regressão: JSON gravado como objeto/lista, não como texto dentro do jsonb (a tela lia uma string).
   const [jt] = await admin<{ w: string; a: string; ws: string | null }[]>`
     SELECT (SELECT jsonb_typeof(warnings) FROM messages LIMIT 1) AS w, (SELECT jsonb_typeof(answer) FROM messages LIMIT 1) AS a,

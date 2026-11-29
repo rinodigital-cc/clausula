@@ -121,8 +121,66 @@ function remoteClient(kind: RemoteKind, context?: { orgId?: string; userId?: str
   return tagged;
 }
 
-function client(envVar: string, max: number, kind: RemoteKind, context?: { orgId?: string; userId?: string }): SqlClient {
-  return process.env[envVar] ? directClient(envVar, max) : remoteClient(kind, context);
+/**
+ * Modo "runtime": UMA credencial de login (NOINHERIT, sem privilégio próprio)
+ * que é membro dos cinco papéis app_*. Cada comando roda numa transação real
+ * que primeiro assume o papel certo (SET LOCAL ROLE) — a mesma semântica do
+ * DB Gateway, mas direto no pooler do Supabase em São Paulo e com begin()
+ * atômico. Variável: DATABASE_URL_RUNTIME.
+ */
+const ROLE_OF: Record<RemoteKind, string> = {
+  tenant: "app_user",
+  bootstrap: "app_bootstrap",
+  platform: "app_platform",
+  public: "app_public",
+  worker: "app_worker",
+};
+
+type Ctx = { orgId?: string; userId?: string };
+
+async function enter(tx: SqlClient, kind: RemoteKind, context?: Ctx): Promise<void> {
+  // set_config('role', ...) equivale a SET LOCAL ROLE e aceita parâmetro;
+  // os três ajustes vão num único comando (uma ida ao banco).
+  await tx`SELECT set_config('role', ${ROLE_OF[kind]}, true),
+                  set_config('app.current_org', ${context?.orgId ?? ""}, true),
+                  set_config('app.current_user', ${context?.userId ?? ""}, true)`;
+}
+
+export function runtimeEnabled(): boolean {
+  return !!process.env.DATABASE_URL_RUNTIME;
+}
+
+function runtimeClient(kind: RemoteKind, context?: Ctx): SqlClient {
+  const p = pool("DATABASE_URL_RUNTIME", 10);
+  const tagged = (async (strings: TemplateStringsArray, ...values: unknown[]) =>
+    p.begin(async (raw) => {
+      const tx = raw as unknown as SqlClient;
+      await enter(tx, kind, context);
+      return tx(strings, ...values);
+    })) as unknown as SqlClient;
+  tagged.begin = <T>(fn: (tx: SqlClient) => Promise<T>) =>
+    p.begin(async (raw) => {
+      const tx = raw as unknown as SqlClient;
+      await enter(tx, kind, context);
+      return fn(tx);
+    }) as Promise<T>;
+  return tagged;
+}
+
+function client(envVar: string, max: number, kind: RemoteKind, context?: Ctx): SqlClient {
+  if (runtimeEnabled()) return runtimeClient(kind, context);
+  if (process.env[envVar]) return directClient(envVar, max);
+  return remoteClient(kind, context);
+}
+
+/** Modo de acesso ao banco, para diagnóstico (nunca expõe valores). */
+export function dbMode(): "direto" | "runtime" | "gateway" | "misto" {
+  if (runtimeEnabled()) return "runtime";
+  const vars = ["DATABASE_URL", "BOOTSTRAP_DATABASE_URL", "PLATFORM_DATABASE_URL", "WORKER_DATABASE_URL", "PUBLIC_DATABASE_URL"];
+  const n = vars.filter((v) => !!process.env[v]).length;
+  if (n === vars.length) return "direto";
+  if (n === 0) return "gateway";
+  return "misto";
 }
 
 export async function withTenant<T>(session: Session, fn: (tx: TenantSql) => Promise<T>): Promise<T> {
@@ -130,6 +188,9 @@ export async function withTenant<T>(session: Session, fn: (tx: TenantSql) => Pro
   if (!isUuid(session.orgId)) throw new Error("orgId inválido");
   if (!isUuid(session.userId)) throw new Error("userId inválido");
 
+  if (runtimeEnabled()) {
+    return runtimeClient("tenant", { orgId: session.orgId, userId: session.userId }).begin(fn);
+  }
   if (process.env.DATABASE_URL) {
     return pool("DATABASE_URL", 10).begin(async (tx) => {
       await tx`SELECT set_config('app.current_org', ${session.orgId}, true)`;
@@ -160,6 +221,7 @@ export function workerPool(): SqlClient {
 
 export async function withWorkerTenant<T>(orgId: string, fn: (db: SqlClient) => Promise<T>): Promise<T> {
   if (!isUuid(orgId)) throw new Error("orgId inválido");
+  if (runtimeEnabled()) return runtimeClient("worker", { orgId }).begin(fn);
   if (process.env.WORKER_DATABASE_URL) {
     return pool("WORKER_DATABASE_URL", 3).begin(async (tx) => {
       await tx`SELECT set_config('app.current_org', ${orgId}, true)`;
