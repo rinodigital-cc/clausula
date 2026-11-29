@@ -12,11 +12,39 @@ export type PrivilegedSql = SqlClient;
 
 const pools = new Map<string, Pool>();
 
+/**
+ * Limpa erros comuns de colar a URL no painel (aspas, espaços, quebra de
+ * linha, "NOME=" na frente). Não altera uma URL já correta.
+ */
+export function normalizeDbUrl(raw: string): string {
+  let v = raw.trim();
+  v = v.replace(/^[A-Z_]+\s*=\s*/, "");
+  v = v.replace(/^["'`]+|["'`]+$/g, "").trim();
+  return v.replace(/\s+/g, "");
+}
+
+/** Diagnóstico SEM expor valores: diz só o que há de errado no formato. */
+export function dbUrlProblem(raw: string | undefined): string | null {
+  if (!raw) return "ausente";
+  const v = normalizeDbUrl(raw);
+  if (!/^postgres(ql)?:\/\//.test(v)) return "nao_comeca_com_postgres";
+  if (/\[|\]|YOUR-PASSWORD/i.test(v)) return "senha_de_exemplo_no_lugar_da_real";
+  try {
+    const u = new URL(v);
+    if (!u.username || !u.password) return "sem_usuario_ou_senha";
+    if (!u.hostname.includes("pooler.supabase.com") && !/^(localhost|127\.0\.0\.1)$/.test(u.hostname)) return "host_inesperado";
+    return null;
+  } catch {
+    return "url_invalida";
+  }
+}
+
 function pool(envVar: string, max: number): Pool {
   const existing = pools.get(envVar);
   if (existing) return existing;
-  const url = process.env[envVar];
-  if (!url) throw new Error(`${envVar} não definida`);
+  const raw = process.env[envVar];
+  if (!raw) throw new Error(`${envVar} não definida`);
+  const url = normalizeDbUrl(raw);
   const p = postgres(url, {
     max: process.env.VERCEL ? 1 : max,
     idle_timeout: 20,

@@ -1,4 +1,4 @@
-import { withPublic, dbMode } from "@/lib/db/client";
+import { withPublic, dbMode, dbUrlProblem, runtimeEnabled } from "@/lib/db/client";
 import { emailProviderConfigured } from "../../../../services/worker/email";
 import { generativeAvailable } from "../../../../services/ai/answer";
 
@@ -22,6 +22,7 @@ export async function GET() {
     ok: db,
     db: db ? "ok" : "indisponivel",
     modo_banco: dbMode(),
+    ...(runtimeEnabled() && !db ? { problema_url_banco: dbUrlProblem(process.env.DATABASE_URL_RUNTIME) } : {}),
     email: emailProviderConfigured() ? "provedor" : "pendente",
     auth: process.env.AUTH_PROVIDER === "supabase" ? "supabase" : "legado",
     ia: generativeAvailable() ? "generativa" : "literal",

@@ -10,13 +10,13 @@ DO $$
 DECLARE pw text := encode(extensions.gen_random_bytes(24), 'hex');
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'apoia_runtime') THEN
-    CREATE ROLE apoia_runtime LOGIN NOINHERIT NOBYPASSRLS;
+    CREATE ROLE apoia_runtime LOGIN NOINHERIT;
   END IF;
-  ALTER ROLE apoia_runtime LOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
+  ALTER ROLE apoia_runtime LOGIN NOINHERIT;  -- BYPASSRLS/SUPERUSER já nascem falsos
   GRANT app_user, app_bootstrap, app_platform, app_worker, app_public TO apoia_runtime;
   EXECUTE format('ALTER ROLE apoia_runtime PASSWORD %L', pw);
   PERFORM set_config('apoia.nova_senha', pw, false);
 END $$;
 
 SELECT 'postgres://apoia_runtime.cvhujdexzvtjlnqnffai:' || current_setting('apoia.nova_senha')
-       || '@HOST_DO_POOLER:6543/postgres' AS database_url_runtime;
+       || '@aws-1-sa-east-1.pooler.supabase.com:6543/postgres' AS database_url_runtime;
