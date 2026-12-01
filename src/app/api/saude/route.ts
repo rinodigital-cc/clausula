@@ -1,6 +1,6 @@
 import { withPublic, dbMode, dbUrlProblem, runtimeEnabled } from "@/lib/db/client";
 import { emailProviderConfigured } from "../../../../services/worker/email";
-import { generativeAvailable } from "../../../../services/ai/answer";
+import { generativeAvailable, generativeProvider } from "../../../../services/ai/answer";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +26,7 @@ export async function GET() {
     email: emailProviderConfigured() ? "provedor" : "pendente",
     auth: process.env.AUTH_PROVIDER === "supabase" ? "supabase" : "legado",
     ia: generativeAvailable() ? "generativa" : "literal",
+    ia_provedor: generativeProvider() ?? "nenhum",
     versao: (process.env.VERCEL_GIT_COMMIT_SHA ?? "local").slice(0, 7),
     ms: Date.now() - started,
   };

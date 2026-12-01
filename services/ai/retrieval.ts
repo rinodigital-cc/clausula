@@ -98,7 +98,13 @@ export function queryTerms(question: string): string[] {
   return [...new Set(expanded)].slice(0, 14);
 }
 
-export type RetrieveOptions = { insurerId?: string | null; productId?: string | null; limit?: number };
+export type RetrieveOptions = {
+  insurerId?: string | null;
+  productId?: string | null;
+  limit?: number;
+  /** Traz também definições (glossário) dos mesmos documentos: a IA precisa delas para interpretar. */
+  expandDefinitions?: boolean;
+};
 
 export async function retrieve(tx: TenantSql, question: string, opts: RetrieveOptions = {}): Promise<{
   terms: string[];
@@ -183,11 +189,11 @@ export async function retrieve(tx: TenantSql, question: string, opts: RetrieveOp
       LEFT JOIN insurers i ON i.id = s.insurer_id
       LEFT JOIN products p ON p.id = s.product_id
       WHERE c.source_version_id = ANY(${versions}::uuid[])
-        AND c.section_kind IN ('exclusion','waiting_period')
+        AND c.section_kind = ANY(${opts.expandDefinitions ? ["exclusion", "waiting_period", "definition"] : ["exclusion", "waiting_period"]}::text[])
         AND NOT c.suspicious
         AND c.content_tsv @@ to_tsquery('pt_unaccent', ${orQuery})
       ORDER BY matched DESC
-      LIMIT 3
+      LIMIT ${opts.expandDefinitions ? 5 : 3}
     `;
     for (const r of restrictions) {
       if (!have.has(r.chunk_id) && Number(r.matched) >= 1) {

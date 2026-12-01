@@ -8,7 +8,7 @@ import { getPage } from "@/lib/domain/documents";
 import { reflow, splitHighlight } from "@/lib/highlight";
 import { feedbackAction } from "@/app/actions/consult";
 import { AskForm } from "@/app/app/AskForm";
-import { Claims, Warnings, citationHref, citationLabel, shortLabel, warningText } from "@/ui/answer";
+import { Claims, Pending, Warnings, citationHref, citationLabel, shortLabel, warningText } from "@/ui/answer";
 import { EvidenceThread } from "./EvidenceThread";
 import { Alert, formatDate, formatDateTime } from "@/ui/components";
 import { BRAND } from "@/ui/brand";
@@ -131,6 +131,7 @@ function Turn({ m, index, conversationId, selected, activeOrdinal, thanked }: { 
               Preferimos avisar a arriscar uma resposta sem fonte. A pergunta foi enviada para quem administra a corretora completar a base. Enquanto isso, confirme com a seguradora.
             </p>
             {m.suggestedRephrase ? <p className="muted">Tente perguntar assim: <i>{m.suggestedRephrase}</i></p> : null}
+            <Pending m={m} />
             {/* “Modo literal” não diz nada quando não há trecho nenhum */}
             <Warnings warnings={m.warnings.filter((w) => w.kind !== "modo_extrativo")} />
           </>
@@ -144,6 +145,7 @@ function Turn({ m, index, conversationId, selected, activeOrdinal, thanked }: { 
             <p className={m.mode === "generative" ? "summary" : "summary literal"}>{m.summary}</p>
             <Warnings warnings={m.warnings} />
             <Claims m={m} conversationId={conversationId} activeOrdinal={activeOrdinal} />
+            <Pending m={m} />
             <SourceList m={m} conversationId={conversationId} selected={selected} />
           </>
         )}
