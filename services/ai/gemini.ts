@@ -6,15 +6,138 @@
  * aos dados: o Google não usa perguntas, trechos e respostas para melhorar
  * produtos. O modelo padrão está na cota gratuita.
  *
- * A chave vem de GEMINI_API_KEY e vai no cabeçalho (nunca na URL, que pode
+ * Chave ou acesso temporário vão sempre no cabeçalho (nunca na URL, que pode
  * aparecer em log).
  */
 
 export const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash";
 export const GEMINI_ECONOMY_MODEL = "gemini-3.1-flash-lite";
 
+/**
+ * Três caminhos para o mesmo Gemini:
+ *  - Vertex AI sem chave ("vertex-oidc"): a Vercel prova quem é com o token OIDC
+ *    do deploy, o Google troca por um acesso de 1 hora da conta de serviço
+ *    (Workload Identity Federation). Nenhum segredo guardado. Pago pelo
+ *    crédito/conta do Google Cloud, com os termos de dados do Cloud.
+ *  - Vertex AI com chave: VERTEX_API_KEY.
+ *  - Gemini API (AI Studio): GEMINI_API_KEY. Só para testes com documentos públicos.
+ * A ordem acima é a prioridade.
+ */
+export type GeminiVia = "vertex-oidc" | "vertex" | "aistudio";
+
+function env(name: string): string {
+  return process.env[name]?.trim() ?? "";
+}
+
+function wifConfigured(): boolean {
+  return Boolean(
+    env("GCP_PROJECT_ID") &&
+      env("GCP_PROJECT_NUMBER") &&
+      env("GCP_SERVICE_ACCOUNT_EMAIL") &&
+      env("GCP_WORKLOAD_IDENTITY_POOL_ID") &&
+      env("GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID"),
+  );
+}
+
+export function geminiVia(): GeminiVia | null {
+  if (wifConfigured()) return "vertex-oidc";
+  if (env("VERTEX_API_KEY")) return "vertex";
+  if (env("GEMINI_API_KEY")) return "aistudio";
+  return null;
+}
+
 export function geminiConfigured(): boolean {
-  return !!process.env.GEMINI_API_KEY?.trim();
+  return geminiVia() !== null;
+}
+
+export function geminiEndpoint(model: string): { url: string; key: string } {
+  const m = encodeURIComponent(model);
+  const via = geminiVia();
+  if (via === "vertex" || via === "vertex-oidc") {
+    const base = (process.env.VERTEX_BASE_URL ?? "https://aiplatform.googleapis.com").replace(/\/$/, "");
+    const project = via === "vertex-oidc" ? env("GCP_PROJECT_ID") : env("VERTEX_PROJECT_ID");
+    const location = env("VERTEX_LOCATION") || "global";
+    const path = project
+      ? `/v1/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(location)}/publishers/google/models/${m}:generateContent`
+      : `/v1/publishers/google/models/${m}:generateContent`;
+    return { url: base + path, key: via === "vertex" ? env("VERTEX_API_KEY") : "" };
+  }
+  const base = (process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com").replace(/\/$/, "");
+  return { url: `${base}/v1beta/models/${m}:generateContent`, key: env("GEMINI_API_KEY") };
+}
+
+/** Token OIDC do deploy na Vercel (cabeçalho da requisição ou variável). */
+async function vercelOidcToken(): Promise<string> {
+  try {
+    const { headers } = await import("next/headers");
+    const token = (await headers()).get("x-vercel-oidc-token");
+    if (token) return token;
+  } catch {}
+  return env("VERCEL_OIDC_TOKEN");
+}
+
+let cachedAccess: { token: string; expiresAt: number } | null = null;
+
+/** Para testes: esquece o acesso guardado. */
+export function resetGoogleAccessCache(): void {
+  cachedAccess = null;
+}
+
+/**
+ * Troca o token OIDC da Vercel por um acesso da conta de serviço do Google.
+ * Dois passos REST: STS (federação) e IAM Credentials (personificação).
+ * O acesso fica em memória até 5 minutos antes de vencer.
+ */
+export async function googleAccessToken(getOidc: () => Promise<string> = vercelOidcToken): Promise<string> {
+  const now = Date.now();
+  if (cachedAccess && cachedAccess.expiresAt - 5 * 60_000 > now) return cachedAccess.token;
+
+  const oidc = await getOidc();
+  if (!oidc) throw new GeminiError("Token OIDC da Vercel indisponível");
+
+  const audience =
+    `//iam.googleapis.com/projects/${env("GCP_PROJECT_NUMBER")}/locations/global/` +
+    `workloadIdentityPools/${env("GCP_WORKLOAD_IDENTITY_POOL_ID")}/providers/${env("GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID")}`;
+  const stsUrl = (process.env.GCP_STS_URL ?? "https://sts.googleapis.com").replace(/\/$/, "") + "/v1/token";
+  const sts = await fetch(stsUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    signal: AbortSignal.timeout(10_000),
+    body: JSON.stringify({
+      grantType: "urn:ietf:params:oauth:grant-type:token-exchange",
+      audience,
+      scope: "https://www.googleapis.com/auth/cloud-platform",
+      requestedTokenType: "urn:ietf:params:oauth:token-type:access_token",
+      subjectToken: oidc,
+      subjectTokenType: "urn:ietf:params:oauth:token-type:jwt",
+    }),
+  });
+  const stsBody = (await sts.json().catch(() => ({}))) as { access_token?: string; error?: string; error_description?: string };
+  if (!sts.ok || !stsBody.access_token) {
+    throw new GeminiError(`Google STS ${sts.status}: ${stsBody.error ?? ""} ${stsBody.error_description ?? ""}`.trim().slice(0, 300), sts.status);
+  }
+
+  const iamBase = (process.env.GCP_IAM_CREDENTIALS_URL ?? "https://iamcredentials.googleapis.com").replace(/\/$/, "");
+  const sa = encodeURIComponent(env("GCP_SERVICE_ACCOUNT_EMAIL"));
+  const iam = await fetch(`${iamBase}/v1/projects/-/serviceAccounts/${sa}:generateAccessToken`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${stsBody.access_token}` },
+    signal: AbortSignal.timeout(10_000),
+    body: JSON.stringify({ scope: ["https://www.googleapis.com/auth/cloud-platform"], lifetime: "3600s" }),
+  });
+  const iamBody = (await iam.json().catch(() => ({}))) as { accessToken?: string; expireTime?: string; error?: { status?: string; message?: string } };
+  if (!iam.ok || !iamBody.accessToken) {
+    throw new GeminiError(`Google IAM ${iam.status}: ${iamBody.error?.status ?? ""} ${iamBody.error?.message ?? ""}`.trim().slice(0, 300), iam.status);
+  }
+  const expiresAt = Date.parse(iamBody.expireTime ?? "") || now + 55 * 60_000;
+  cachedAccess = { token: iamBody.accessToken, expiresAt };
+  return iamBody.accessToken;
+}
+
+/** Cabeçalho de autenticação conforme o caminho (chave ou acesso temporário). */
+export async function geminiAuthHeaders(key: string): Promise<Record<string, string>> {
+  if (geminiVia() === "vertex-oidc") return { authorization: `Bearer ${await googleAccessToken()}` };
+  return { "x-goog-api-key": key };
 }
 
 export function geminiModel(economy: boolean): string {
@@ -64,10 +187,9 @@ export async function geminiGenerateJson<T>(input: {
   timeoutMs?: number;
   maxOutputTokens?: number;
 }): Promise<{ out: T; tokensIn: number; tokensOut: number }> {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new GeminiError("GEMINI_API_KEY ausente");
-  const base = (process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com").replace(/\/$/, "");
-  const url = `${base}/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;
+  if (!geminiConfigured()) throw new GeminiError("Gemini não configurado");
+  const { url, key } = geminiEndpoint(input.model);
+  const auth = await geminiAuthHeaders(key);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 45_000);
@@ -76,7 +198,7 @@ export async function geminiGenerateJson<T>(input: {
     res = await fetch(url, {
       method: "POST",
       signal: controller.signal,
-      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      headers: { "content-type": "application/json", ...auth },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: input.system }] },
         contents: [{ role: "user", parts: [{ text: input.user }] }],

@@ -8,7 +8,7 @@
 import { readOriginal } from "../../src/lib/storage";
 import type postgres from "postgres";
 import { withWorkerTenant, type SqlClient } from "../../src/lib/db/client";
-import { dividirDocumento } from "../ai/nucleo";
+import { dividirDocumento, limparCabecalhos } from "../ai/nucleo";
 import { extractPdf, ExtractionError } from "../ai/extract";
 
 type SqlInput = SqlClient | ReturnType<typeof postgres>;
@@ -73,7 +73,7 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
     }
 
     await setStage(sql, orgId, versionId, `Organizando por cláusula (${pageCount} páginas)`);
-    const trechos = dividirDocumento(pages);
+    const trechos = dividirDocumento(limparCabecalhos(pages));
     const suspicious = trechos.filter((t) => t.suspicious).length;
 
     await inTenant(sql, orgId, async (tx) => {

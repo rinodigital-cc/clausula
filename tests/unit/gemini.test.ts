@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toGeminiSchema } from "../../services/ai/gemini";
+import { geminiEndpoint, googleAccessToken, resetGoogleAccessCache, toGeminiSchema } from "../../services/ai/gemini";
 import { answerQuestion } from "../../services/ai/answer";
 import { ESQUEMA_RESPOSTA, montarMensagem } from "../../services/ai/nucleo";
 import type { Retrieved } from "../../services/ai/retrieval";
@@ -134,3 +134,111 @@ test("G-05 histórico da conversa vai como contexto delimitado, depois das regra
   assert.ok(msg.indexOf("<historico>") < msg.indexOf("<pergunta>"));
   assert.ok(!montarMensagem("x", [], "", "d").includes("<historico>"));
 });
+
+test("G-06 Vertex AI tem prioridade, usa o endereço do Google Cloud e a chave só no cabeçalho", async () => {
+  const saved = { ...process.env };
+  try {
+    process.env.GEMINI_API_KEY = "chave-ai-studio";
+    process.env.VERTEX_API_KEY = "chave-vertex";
+    delete process.env.VERTEX_PROJECT_ID;
+    let e = geminiEndpoint("gemini-3.5-flash");
+    assert.equal(e.url, "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.5-flash:generateContent");
+    assert.equal(e.key, "chave-vertex");
+    process.env.VERTEX_PROJECT_ID = "model-block-516401-g0";
+    e = geminiEndpoint("gemini-3.5-flash");
+    assert.equal(e.url, "https://aiplatform.googleapis.com/v1/projects/model-block-516401-g0/locations/global/publishers/google/models/gemini-3.5-flash:generateContent");
+    const m = mockGemini({ status: "not_found", summary: "", claims: [] });
+    try {
+      await answerQuestion(BASE);
+      assert.ok(m.calls[0]!.url.startsWith("https://aiplatform.googleapis.com/"));
+      assert.equal(m.calls[0]!.headers["x-goog-api-key"], "chave-vertex");
+      assert.ok(!m.calls[0]!.url.includes("chave"));
+    } finally { m.restore(); }
+    delete process.env.VERTEX_API_KEY;
+    assert.ok(geminiEndpoint("x").url.startsWith("https://generativelanguage.googleapis.com/"));
+  } finally {
+    for (const k of ["GEMINI_API_KEY", "VERTEX_API_KEY", "VERTEX_PROJECT_ID"]) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  }
+});
+
+const WIF_ENV = {
+  GCP_PROJECT_ID: "model-block-516401-g0",
+  GCP_PROJECT_NUMBER: "403722411472",
+  GCP_SERVICE_ACCOUNT_EMAIL: "vera-ia@model-block-516401-g0.iam.gserviceaccount.com",
+  GCP_WORKLOAD_IDENTITY_POOL_ID: "vercel",
+  GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID: "vercel",
+};
+
+function withWif<T>(fn: () => Promise<T>): Promise<T> {
+  const keys = [...Object.keys(WIF_ENV), "VERCEL_OIDC_TOKEN", "VERTEX_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"];
+  const saved: Record<string, string | undefined> = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, WIF_ENV, { VERCEL_OIDC_TOKEN: "oidc-da-vercel", GEMINI_API_KEY: "chave-ai-studio" });
+  delete process.env.VERTEX_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  resetGoogleAccessCache();
+  return fn().finally(() => {
+    resetGoogleAccessCache();
+    for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  });
+}
+
+/** Simula STS, IAM Credentials e Vertex, registrando cada chamada. */
+function mockGoogle(opts: { stsStatus?: number } = {}) {
+  const calls: Call[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const u = String(url);
+    calls.push({ url: u, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) });
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+    if (u.startsWith("https://sts.googleapis.com/")) {
+      return opts.stsStatus ? json({ error: "invalid_grant", error_description: "attribute condition" }, opts.stsStatus) : json({ access_token: "federado-123", expires_in: 3600 });
+    }
+    if (u.startsWith("https://iamcredentials.googleapis.com/")) {
+      return json({ accessToken: "acesso-sa-456", expireTime: new Date(Date.now() + 3600_000).toISOString() });
+    }
+    return json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ status: "not_found", summary: "", claims: [] }) }] } }], usageMetadata: {} });
+  }) as typeof fetch;
+  return { calls, restore: () => { globalThis.fetch = original; } };
+}
+
+test("G-07 sem chave: troca o OIDC da Vercel por acesso da conta de serviço e chama o Vertex com Bearer", () =>
+  withWif(async () => {
+    const m = mockGoogle();
+    try {
+      await answerQuestion(BASE);
+      await answerQuestion(BASE);
+      const [sts, iam, vertex] = m.calls;
+      assert.equal(sts!.url, "https://sts.googleapis.com/v1/token");
+      const stsBody = sts!.body as unknown as Record<string, string>;
+      assert.equal(stsBody.subjectToken, "oidc-da-vercel");
+      assert.equal(stsBody.audience, "//iam.googleapis.com/projects/403722411472/locations/global/workloadIdentityPools/vercel/providers/vercel");
+      assert.equal(iam!.url, "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/vera-ia%40model-block-516401-g0.iam.gserviceaccount.com:generateAccessToken");
+      assert.equal(iam!.headers.authorization, "Bearer federado-123");
+      assert.equal(vertex!.url, "https://aiplatform.googleapis.com/v1/projects/model-block-516401-g0/locations/global/publishers/google/models/gemini-3.5-flash:generateContent");
+      assert.equal(vertex!.headers.authorization, "Bearer acesso-sa-456");
+      assert.equal(vertex!.headers["x-goog-api-key"], undefined, "a chave do AI Studio não vai junto");
+      // Segunda pergunta reaproveita o acesso: 3 chamadas + só mais 1 ao Vertex.
+      assert.equal(m.calls.length, 4);
+      assert.ok(m.calls[3]!.url.startsWith("https://aiplatform.googleapis.com/"));
+    } finally { m.restore(); }
+  }));
+
+test("G-08 recusa do Google vira erro claro, sem vazar o token", () =>
+  withWif(async () => {
+    const m = mockGoogle({ stsStatus: 400 });
+    try {
+      await assert.rejects(googleAccessToken(), (e: Error) => e.message.startsWith("Google STS 400") && !e.message.includes("oidc-da-vercel"));
+      // A resposta ao usuário cai no modo literal em vez de quebrar.
+      const r = await answerQuestion(BASE);
+      assert.ok(r);
+    } finally { m.restore(); }
+  }));
+
+test("G-09 sem OIDC disponível, falha antes de chamar o Google", () =>
+  withWif(async () => {
+    const m = mockGoogle();
+    try {
+      await assert.rejects(googleAccessToken(async () => ""), /OIDC/);
+      assert.equal(m.calls.length, 0);
+    } finally { m.restore(); }
+  }));
