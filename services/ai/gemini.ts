@@ -166,6 +166,31 @@ export function toGeminiSchema(schema: JsonSchema): JsonSchema {
   return out;
 }
 
+/** Nível de raciocínio do Gemini 3.x: minimal, low, medium ou high. */
+export function geminiThinkingLevel(): string {
+  const v = env("GEMINI_THINKING_LEVEL").toLowerCase();
+  return ["minimal", "low", "medium", "high"].includes(v) ? v : "low";
+}
+
+/**
+ * Lê o JSON mesmo se vier dentro de ```json ... ``` ou com texto em volta.
+ * Devolve undefined se não houver objeto JSON válido.
+ */
+export function parseJsonLoose<T>(text: string): T | undefined {
+  const tries = [text];
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) tries.push(fence[1]!.trim());
+  const a = text.indexOf("{");
+  const b = text.lastIndexOf("}");
+  if (a >= 0 && b > a) tries.push(text.slice(a, b + 1));
+  for (const t of tries) {
+    try {
+      return JSON.parse(t) as T;
+    } catch {}
+  }
+  return undefined;
+}
+
 export class GeminiError extends Error {
   constructor(message: string, public readonly status?: number) {
     super(message);
@@ -203,8 +228,10 @@ export async function geminiGenerateJson<T>(input: {
         systemInstruction: { parts: [{ text: input.system }] },
         contents: [{ role: "user", parts: [{ text: input.user }] }],
         generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: input.maxOutputTokens ?? 4096,
+          // Gemini 3.x: manter a temperatura padrão (valores baixos degradam a
+          // saída) e limitar o "pensamento", que consome o mesmo teto de saída.
+          maxOutputTokens: input.maxOutputTokens ?? 16_384,
+          thinkingConfig: { thinkingLevel: geminiThinkingLevel() },
           responseMimeType: "application/json",
           responseSchema: toGeminiSchema(input.schema),
         },
@@ -224,13 +251,10 @@ export async function geminiGenerateJson<T>(input: {
   }
   const parts = body.candidates?.[0]?.content?.parts ?? [];
   const text = parts.filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("").trim();
-  if (!text) throw new GeminiError(`Gemini sem texto (motivo: ${body.candidates?.[0]?.finishReason ?? "desconhecido"})`);
-  let out: T;
-  try {
-    out = JSON.parse(text) as T;
-  } catch {
-    throw new GeminiError("Gemini devolveu JSON inválido");
-  }
+  const motivo = body.candidates?.[0]?.finishReason ?? "desconhecido";
+  if (!text) throw new GeminiError(`Gemini sem texto (motivo: ${motivo})`);
+  const out = parseJsonLoose<T>(text);
+  if (out === undefined) throw new GeminiError(`Gemini devolveu JSON inválido (motivo: ${motivo}, ${text.length} caracteres)`);
   const u = body.usageMetadata ?? {};
   return {
     out,

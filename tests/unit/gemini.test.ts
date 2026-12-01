@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { geminiEndpoint, googleAccessToken, resetGoogleAccessCache, toGeminiSchema } from "../../services/ai/gemini";
+import { geminiEndpoint, googleAccessToken, parseJsonLoose, resetGoogleAccessCache, toGeminiSchema } from "../../services/ai/gemini";
 import { answerQuestion } from "../../services/ai/answer";
 import { ESQUEMA_RESPOSTA, montarMensagem } from "../../services/ai/nucleo";
 import type { Retrieved } from "../../services/ai/retrieval";
@@ -242,3 +242,21 @@ test("G-09 sem OIDC disponível, falha antes de chamar o Google", () =>
       assert.equal(m.calls.length, 0);
     } finally { m.restore(); }
   }));
+
+test("G-10 configuração do Gemini 3.x: sem temperatura baixa, raciocínio limitado e teto de saída folgado", () =>
+  withWif(async () => {
+    const m = mockGoogle();
+    try {
+      await answerQuestion(BASE);
+      const gc = (m.calls[2]!.body as unknown as { generationConfig: Record<string, any> }).generationConfig;
+      assert.equal(gc.temperature, undefined);
+      assert.equal(gc.thinkingConfig.thinkingLevel, "low");
+      assert.ok(gc.maxOutputTokens >= 16_384);
+    } finally { m.restore(); }
+  }));
+
+test("G-11 JSON dentro de bloco de código ou com texto em volta ainda é lido", () => {
+  assert.deepEqual(parseJsonLoose('```json\n{"a":1}\n```'), { a: 1 });
+  assert.deepEqual(parseJsonLoose('Segue: {"a":2} fim'), { a: 2 });
+  assert.equal(parseJsonLoose('{"a":'), undefined);
+});
