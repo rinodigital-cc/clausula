@@ -44,7 +44,9 @@ const STOPWORDS = new Set(
     "tem têm ter tenho há ha ser é eh foi são sao estar está esta estão estao fica ficar " +
     "pode posso podem deve devo precisa preciso vai vou fazer faz feito tipo coisa algum alguma " +
     "seguro seguros segurado segurada apolice apólice cliente clientes produto produtos cobre cobrem " +
-    "cobertura coberturas coberto coberta cobertos cobertas"
+    "cobertura coberturas coberto coberta cobertos cobertas " +
+    // Palavras de pedido, que não dizem o assunto ("quero saber sobre alagamento").
+    "quero queria gostaria saber sabe entender explicar explica explique informacao informacoes duvida duvidas ajuda ajudar"
   ).split(/\s+/),
 );
 
@@ -60,6 +62,8 @@ const SYNONYMS: Record<string, string[]> = {
   batida: ["colisao"],
   bateu: ["colisao"],
   enchente: ["alagamento", "inundacao"],
+  alagamento: ["inundacao", "enchente", "agua"],
+  inundacao: ["alagamento", "enchente", "agua"],
   alagou: ["alagamento", "inundacao"],
   vazamento: ["agua", "tubulacao"],
   reserva: ["reserva", "locacao"],

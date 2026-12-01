@@ -24,7 +24,7 @@ const HEADING = /^\s*(?:(?:[Cc]l[áa]usula|CL[ÁA]USULA)\s+)?(\d{1,2}(?:\.\d{1,3
 
 export function classificar(texto: string): SectionKind {
   const t = texto.toLowerCase();
-  if (/(riscos?\s+exclu[íi]d|exclus[õo]es|n[ãa]o\s+(est[ãa]o|estar[ãa]o|ser[ãa]o)\s+cobert|n[ãa]o\s+garant|perda\s+de\s+direito)/.test(t)) return "exclusion";
+  if (/(riscos?\s+(e\s+bens\s+)?exclu[íi]d|bens\s+exclu[íi]d|exclus[õo]es|(est[ãa]o|ficam|ser[ãa]o|est[áa]|fica)\s+(expressamente\s+)?exclu[íi]d|expressamente\s+exclu[íi]d|n[ãa]o\s+(est[ãa]o|estar[ãa]o|ser[ãa]o)\s+cobert|n[ãa]o\s+garant|perda\s+de\s+direito)/.test(t)) return "exclusion";
   if (/(defini[çc][õo]es|gloss[áa]rio|para\s+fins\s+dest)/.test(t)) return "definition";
   if (/(car[êe]ncia|franquia|obriga[çc][õo]es\s+do\s+segurado|vig[êe]ncia|limite\s+m[áa]ximo)/.test(t)) return "condition";
   if (/(aviso\s+de\s+sinistro|como\s+acionar|procedimento|documentos\s+necess[áa]rios)/.test(t)) return "procedure";
@@ -93,7 +93,7 @@ export function dividirDocumento(paginas: string[]): Trecho[] {
         const nivel = clausula.split(".").length;
         titulo = null;
         trilha = trilha.slice(0, nivel - 1);
-        tipo = tipoDaTrilha([...trilha, m[2]]);
+        tipo = tipoDaClausula(trilha, m[2]);
         paginaDoBuffer = pagina;
         buffer = m[2].trim();
         continue;
@@ -132,12 +132,31 @@ export function dividirDocumento(paginas: string[]): Trecho[] {
   return saida;
 }
 
+/** Título de seção: qualquer "excluído(s)/exclusões" no título já define a seção como exclusão. */
+function classificarTitulo(titulo: string): SectionKind {
+  return /exclu[íi]d|exclus[õo]es/i.test(titulo) ? "exclusion" : classificar(titulo);
+}
+
 function tipoDaTrilha(trilha: string[]): SectionKind {
   for (let i = trilha.length - 1; i >= 0; i--) {
-    const k = classificar(trilha[i]!);
+    const k = classificarTitulo(trilha[i]!);
     if (k !== "other") return k;
   }
   return "other";
+}
+
+/**
+ * Cláusula numerada cujo texto começa na mesma linha ("4.1.1 Estão expressamente
+ * excluídos de todas as Coberturas..."). O título da seção manda; o corpo só
+ * decide quando ele mesmo é uma exclusão ou quando a seção não diz nada.
+ * Antes, o corpo vinha por último na trilha e "Coberturas" fazia uma lista de
+ * RISCOS EXCLUÍDOS aparecer como cobertura.
+ */
+function tipoDaClausula(trilha: string[], corpo: string): SectionKind {
+  const doCorpo = classificar(corpo);
+  if (doCorpo === "exclusion") return "exclusion";
+  const daSecao = tipoDaTrilha(trilha);
+  return daSecao !== "other" ? daSecao : doCorpo;
 }
 
 export function dividirNota(titulo: string, corpo: string): Trecho[] {
