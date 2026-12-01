@@ -233,7 +233,8 @@ export function defaultModel(economy: boolean): string {
   return process.env.ANSWER_MODEL || (direct ? "claude-sonnet-5-5" : "anthropic/claude-sonnet-5.5");
 }
 
-export function generativeProvider(): "gemini-vertex" | "gemini" | "anthropic" | "gateway" | null {
+export function generativeProvider(): "gemini-vertex-oidc" | "gemini-vertex" | "gemini" | "anthropic" | "gateway" | null {
+  if (geminiVia() === "vertex-oidc") return "gemini-vertex-oidc";
   if (geminiVia() === "vertex") return "gemini-vertex";
   if (geminiConfigured()) return "gemini";
   if (process.env.ANTHROPIC_API_KEY) return "anthropic";
