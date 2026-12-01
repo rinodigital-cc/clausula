@@ -13,8 +13,38 @@
 export const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash";
 export const GEMINI_ECONOMY_MODEL = "gemini-3.1-flash-lite";
 
+/**
+ * Dois caminhos para o mesmo Gemini:
+ *  - Vertex AI (Google Cloud): VERTEX_API_KEY. Pago pelo crédito/conta do Google
+ *    Cloud e com os termos de dados do Cloud (não treina com o conteúdo). É o
+ *    caminho para apólices e dados de clientes.
+ *  - Gemini API (AI Studio): GEMINI_API_KEY. Cota gratuita para testes com
+ *    documentos públicos; na cota gratuita o Google pode usar o conteúdo.
+ * Se as duas existirem, o Vertex tem prioridade.
+ */
+export function geminiVia(): "vertex" | "aistudio" | null {
+  if (process.env.VERTEX_API_KEY?.trim()) return "vertex";
+  if (process.env.GEMINI_API_KEY?.trim()) return "aistudio";
+  return null;
+}
+
 export function geminiConfigured(): boolean {
-  return !!process.env.GEMINI_API_KEY?.trim();
+  return geminiVia() !== null;
+}
+
+export function geminiEndpoint(model: string): { url: string; key: string } {
+  const m = encodeURIComponent(model);
+  if (geminiVia() === "vertex") {
+    const base = (process.env.VERTEX_BASE_URL ?? "https://aiplatform.googleapis.com").replace(/\/$/, "");
+    const project = process.env.VERTEX_PROJECT_ID?.trim();
+    const location = process.env.VERTEX_LOCATION?.trim() || "global";
+    const path = project
+      ? `/v1/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(location)}/publishers/google/models/${m}:generateContent`
+      : `/v1/publishers/google/models/${m}:generateContent`;
+    return { url: base + path, key: process.env.VERTEX_API_KEY!.trim() };
+  }
+  const base = (process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com").replace(/\/$/, "");
+  return { url: `${base}/v1beta/models/${m}:generateContent`, key: (process.env.GEMINI_API_KEY ?? "").trim() };
 }
 
 export function geminiModel(economy: boolean): string {
@@ -64,10 +94,8 @@ export async function geminiGenerateJson<T>(input: {
   timeoutMs?: number;
   maxOutputTokens?: number;
 }): Promise<{ out: T; tokensIn: number; tokensOut: number }> {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new GeminiError("GEMINI_API_KEY ausente");
-  const base = (process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com").replace(/\/$/, "");
-  const url = `${base}/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;
+  if (!geminiConfigured()) throw new GeminiError("Chave do Gemini ausente");
+  const { url, key } = geminiEndpoint(input.model);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 45_000);

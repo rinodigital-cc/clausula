@@ -1,6 +1,6 @@
 // node --experimental-strip-types nucleo.test.ts   (ou: deno test)
 import { queryTerms } from "../../services/ai/retrieval";
-import { dividirDocumento, dividirNota, suspeito, validarAncoragem, montarMensagem, custoBRL, delimitadorAleatorio, type Recuperado } from "../../services/ai/nucleo";
+import { limparCabecalhos, dividirDocumento, dividirNota, suspeito, validarAncoragem, montarMensagem, custoBRL, delimitadorAleatorio, type Recuperado } from "../../services/ai/nucleo";
 
 let total = 0, ok = 0;
 function caso(nome: string, cond: boolean, detalhe?: unknown) {
@@ -123,5 +123,13 @@ caso("N17 cobertura depois da seção de exclusões continua cobertura", eletric
 const termos = queryTerms("quero aber sobre alagamento");
 caso("N18 palavras de pedido não viram termo de busca", !termos.includes("quero") && termos.includes("alagamento") && termos.includes("inundacao"), termos);
 
-console.log(`\n${ok} de ${total} casos OK (esperados: 31)`);
-if (total !== 31 || ok !== total) { console.error("SUÍTE FALHOU"); process.exit(1); }
+// Cabeçalho/rodapé repetido (Santander Casa) não pode entrar nos trechos.
+const assuntos = ["enchente e inundações", "roubo qualificado", "danos elétricos", "vendaval e granizo", "responsabilidade civil"];
+const comCabecalho = assuntos.map((a, i) =>
+  `Condições Gerais – Santander Seguro Casa – Versão 202 5 _1 2 - Ramo 14\nProcesso SUSEP nº 15414.609610/2021 - 11\n${i + 1}.1 Cláusula sobre ${a}\nTexto próprio da página ${i + 1} sobre ${a}.\nOutra linha de conteúdo sobre ${a} e seus limites.\nPágina ${i + 1} de 39`);
+const limpas = limparCabecalhos(comCabecalho);
+caso("N19 cabeçalho e rodapé repetidos saem do texto", limpas.every((p) => !/SUSEP|Página \d+ de 39|Ramo 14/.test(p)), limpas);
+caso("N20 texto próprio de cada página fica", limpas.every((p, i) => p.includes(`Texto próprio da página ${i + 1}`)), limpas);
+
+console.log(`\n${ok} de ${total} casos OK (esperados: 33)`);
+if (total !== 33 || ok !== total) { console.error("SUÍTE FALHOU"); process.exit(1); }

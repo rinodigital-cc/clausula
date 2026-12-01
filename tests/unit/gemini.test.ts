@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toGeminiSchema } from "../../services/ai/gemini";
+import { geminiEndpoint, toGeminiSchema } from "../../services/ai/gemini";
 import { answerQuestion } from "../../services/ai/answer";
 import { ESQUEMA_RESPOSTA, montarMensagem } from "../../services/ai/nucleo";
 import type { Retrieved } from "../../services/ai/retrieval";
@@ -133,4 +133,30 @@ test("G-05 histórico da conversa vai como contexto delimitado, depois das regra
   assert.ok(msg.includes("Existe cobertura para alagamento?"));
   assert.ok(msg.indexOf("<historico>") < msg.indexOf("<pergunta>"));
   assert.ok(!montarMensagem("x", [], "", "d").includes("<historico>"));
+});
+
+test("G-06 Vertex AI tem prioridade, usa o endereço do Google Cloud e a chave só no cabeçalho", async () => {
+  const saved = { ...process.env };
+  try {
+    process.env.GEMINI_API_KEY = "chave-ai-studio";
+    process.env.VERTEX_API_KEY = "chave-vertex";
+    delete process.env.VERTEX_PROJECT_ID;
+    let e = geminiEndpoint("gemini-3.5-flash");
+    assert.equal(e.url, "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.5-flash:generateContent");
+    assert.equal(e.key, "chave-vertex");
+    process.env.VERTEX_PROJECT_ID = "model-block-516401-g0";
+    e = geminiEndpoint("gemini-3.5-flash");
+    assert.equal(e.url, "https://aiplatform.googleapis.com/v1/projects/model-block-516401-g0/locations/global/publishers/google/models/gemini-3.5-flash:generateContent");
+    const m = mockGemini({ status: "not_found", summary: "", claims: [] });
+    try {
+      await answerQuestion(BASE);
+      assert.ok(m.calls[0]!.url.startsWith("https://aiplatform.googleapis.com/"));
+      assert.equal(m.calls[0]!.headers["x-goog-api-key"], "chave-vertex");
+      assert.ok(!m.calls[0]!.url.includes("chave"));
+    } finally { m.restore(); }
+    delete process.env.VERTEX_API_KEY;
+    assert.ok(geminiEndpoint("x").url.startsWith("https://generativelanguage.googleapis.com/"));
+  } finally {
+    for (const k of ["GEMINI_API_KEY", "VERTEX_API_KEY", "VERTEX_PROJECT_ID"]) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  }
 });

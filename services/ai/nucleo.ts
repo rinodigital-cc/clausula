@@ -49,6 +49,34 @@ export function suspeito(texto: string): boolean {
 const ALVO = 900;      // caracteres por trecho (≈ 200–250 palavras)
 const MAXIMO = 1400;
 
+/**
+ * Remove cabeçalhos e rodapés que se repetem nas páginas ("Condições Gerais –
+ * Santander Seguro Casa – Versão 2025_12 … Página 37 de 39"). Eles entravam no
+ * meio dos trechos e apareciam nas respostas. Critério: linha (com números
+ * trocados por #) presente em pelo menos 40% das páginas, ou "Página X de Y".
+ * Documentos de 1–2 páginas não são alterados, exceto a numeração.
+ */
+export function limparCabecalhos(paginas: string[]): string[] {
+  const chave = (l: string) => l.trim().replace(/\s+/g, " ").replace(/\d+/g, "#").toLowerCase();
+  const NUMERACAO = /^(p[áa]gina|p[áa]g\.?)\s*\d+\s*(de|\/)\s*\d+$/i;
+  const contagem = new Map<string, number>();
+  // Só a faixa de cabeçalho/rodapé (4 primeiras e 4 últimas linhas) entra na contagem:
+  // conteúdo parecido no meio da página nunca é removido.
+  const faixa = (linhas: string[]) => (linhas.length <= 8 ? linhas : [...linhas.slice(0, 4), ...linhas.slice(-4)]);
+  for (const pagina of paginas) {
+    const vistas = new Set(faixa(pagina.split(/\r?\n/).filter((l) => l.trim())).map(chave).filter((k) => k.length >= 6));
+    for (const k of vistas) contagem.set(k, (contagem.get(k) ?? 0) + 1);
+  }
+  const limite = Math.max(3, Math.ceil(paginas.length * 0.4));
+  const repetidas = new Set([...contagem].filter(([, n]) => paginas.length >= 3 && n >= limite).map(([k]) => k));
+  return paginas.map((pagina) =>
+    pagina
+      .split(/\r?\n/)
+      .filter((l) => !NUMERACAO.test(l.trim()) && !repetidas.has(chave(l)))
+      .join("\n"),
+  );
+}
+
 export function dividirDocumento(paginas: string[]): Trecho[] {
   const saida: Trecho[] = [];
   let clausula: string | null = null;
