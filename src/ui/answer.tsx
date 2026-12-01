@@ -98,22 +98,36 @@ export function citationHref(conversationId: string, m: MessageView, c: Citation
   return `/app/consulta/${conversationId}?m=${m.id}&fonte=${m.id}-${c.ordinal}#m-${m.id}`;
 }
 
-export function Claims({ m, conversationId, activeOrdinal }: { m: MessageView; conversationId: string; activeOrdinal?: number | null }) {
-  if (!m.claims.length) return null;
-  const order = { restriction: 0, answer: 1, detail: 2 } as Record<string, number>;
-  const claims = [...m.claims].sort((a, b) => (order[a.kind] ?? 3) - (order[b.kind] ?? 3));
-  const activeIndex = activeOrdinal == null ? -1 : claims.findIndex((c) => c.citation === activeOrdinal);
+const SECAO_TITULO: Record<string, string> = {
+  entendendo: "Entendendo a condição",
+  pratica: "Na prática",
+  coberturas: "Coberturas e exclusões",
+  proceder: "Como proceder",
+};
+const SECAO_ORDEM = ["entendendo", "pratica", "coberturas", "proceder"];
+
+function claimLabel(c: MessageView["claims"][number]): string {
+  if (c.kind === "restriction") return "Atenção";
+  if (c.evidencia === "interpretacao") return "Interpretação";
+  if (c.evidencia === "expresso") return "No documento";
+  return KIND_LABEL[c.kind] ?? "Detalhe";
+}
+
+type ClaimRow = MessageView["claims"][number];
+
+function ClaimList({ items, m, conversationId, activeOrdinal, label }: { items: ClaimRow[]; m: MessageView; conversationId: string; activeOrdinal?: number | null; label: string }) {
+  // Só a primeira afirmação ligada à fonte em foco fica ativa (é dela que sai o fio até o grifo)
+  const activeIndex = activeOrdinal == null ? -1 : items.findIndex((c) => c.citation === activeOrdinal);
   return (
-    <ol className="claims" aria-label="Afirmações e suas fontes">
-      {claims.map((c, i) => {
+    <ol className="claims" aria-label={label}>
+      {items.map((c, i) => {
         const cit = m.citations.find((x) => x.ordinal === c.citation);
-        // Só a primeira afirmação ligada à fonte em foco fica ativa (é dela que sai o fio até o grifo)
         const active = i === activeIndex;
         const body = (
           <>
             <span className="n" aria-hidden="true">{c.citation}</span>
             <span className="t">
-              <span className="k">{KIND_LABEL[c.kind] ?? "Detalhe"}</span>
+              <span className="k">{claimLabel(c)}</span>
               {c.text}
             </span>
             {cit && citationLabel(cit) ? <span className="where">{shortLabel(cit)}</span> : null}
@@ -122,7 +136,7 @@ export function Claims({ m, conversationId, activeOrdinal }: { m: MessageView; c
         return (
           <li key={i} className={`claim claim--${c.kind}`} data-active={active ? "true" : undefined} data-claim-active={active ? "" : undefined}>
             {cit ? (
-              <Link href={citationHref(conversationId, m, cit)} aria-label={`${KIND_LABEL[c.kind] ?? "Detalhe"}: ${c.text}. Ver fonte ${c.citation}${citationLabel(cit) ? `, ${citationLabel(cit)}` : ""}`} scroll={false}>
+              <Link href={citationHref(conversationId, m, cit)} aria-label={`${claimLabel(c)}: ${c.text}. Ver fonte ${c.citation}${citationLabel(cit) ? `, ${citationLabel(cit)}` : ""}`} scroll={false}>
                 {body}
               </Link>
             ) : (
@@ -132,6 +146,49 @@ export function Claims({ m, conversationId, activeOrdinal }: { m: MessageView; c
         );
       })}
     </ol>
+  );
+}
+
+export function Claims({ m, conversationId, activeOrdinal }: { m: MessageView; conversationId: string; activeOrdinal?: number | null }) {
+  if (!m.claims.length) return null;
+  const order = { restriction: 0, answer: 1, detail: 2 } as Record<string, number>;
+  const byKind = (a: ClaimRow, b: ClaimRow) => (order[a.kind] ?? 3) - (order[b.kind] ?? 3);
+
+  // Resposta antiga (ou modo literal): lista única, como antes.
+  if (!m.claims.some((c) => c.secao)) {
+    return <ClaimList items={[...m.claims].sort(byKind)} m={m} conversationId={conversationId} activeOrdinal={activeOrdinal} label="Afirmações e suas fontes" />;
+  }
+  const groups = SECAO_ORDEM.map((secao) => ({ secao, items: m.claims.filter((c) => (c.secao ?? "coberturas") === secao).sort(byKind) })).filter((g) => g.items.length);
+  return (
+    <div className="answer-sections">
+      {groups.map((g) => (
+        <section key={g.secao} className="answer-section" aria-label={SECAO_TITULO[g.secao]}>
+          <h3 className="answer-section-title">{SECAO_TITULO[g.secao]}</h3>
+          <ClaimList items={g.items} m={m} conversationId={conversationId} activeOrdinal={activeOrdinal} label={SECAO_TITULO[g.secao] ?? "Afirmações"} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** O que o documento não resolve: o corretor confere na apólice ou com a seguradora. */
+export function Pending({ m }: { m: MessageView }) {
+  if (!m.pending?.length) return null;
+  return (
+    <div className="caveat" role="note" aria-label="Confira antes de responder ao cliente">
+      <span className="i" aria-hidden="true"><IconWarn size={15} /></span>
+      <div>
+        <p><b>Confira antes de responder ao cliente</b></p>
+        <ul className="pending-list">
+          {m.pending.map((p, i) => (
+            <li key={i}>
+              {p.evidencia === "nao_localizado" ? <span className="muted">Não localizado no documento: </span> : null}
+              {p.text}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 

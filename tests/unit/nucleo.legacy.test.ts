@@ -1,4 +1,5 @@
 // node --experimental-strip-types nucleo.test.ts   (ou: deno test)
+import { queryTerms } from "../../services/ai/retrieval";
 import { dividirDocumento, dividirNota, suspeito, validarAncoragem, montarMensagem, custoBRL, delimitadorAleatorio, type Recuperado } from "../../services/ai/nucleo";
 
 let total = 0, ok = 0;
@@ -99,5 +100,28 @@ caso("M01 conteúdo não consegue fechar o delimitador", (msg.match(new RegExp(`
 caso("M02 delimitador muda a cada pedido", delimitadorAleatorio() !== d);
 caso("C01 custo em reais com 8 casas", custoBRL(1000, 500, 15, 75) === 0.0525);
 
-console.log(`\n${ok} de ${total} casos OK (esperados: 27)`);
-if (total !== 27 || ok !== total) { console.error("SUÍTE FALHOU"); process.exit(1); }
+// Regressão (30/11, Santander residencial): lista de RISCOS EXCLUÍDOS aparecia como
+// "RESPOSTA" porque o corpo ("...excluídos de todas as Coberturas") vencia o título.
+const santander = dividirDocumento([
+  `4 RISCOS E BENS EXCLUÍDOS
+4.1 RISCOS EXCLUÍDOS
+4.1.1 Estão expressamente excluídos de todas as Coberturas deste seguro os prejuízos decorrentes de:
+j. Alagamento, inundações, enchentes, rompimento de tubulação ou caixa d'água, exceto se contratada a cobertura de Danos por água;
+k. explosão causada por fogos de artifício;
+4.2 BENS EXCLUÍDOS
+4.2.1 Estão expressamente excluídos de todas as Coberturas deste seguro os seguintes bens:
+3 COBERTURAS DO SEGURO
+3.1 Danos elétricos
+Garante os danos causados por variação de tensão elétrica aos equipamentos do imóvel.`,
+]);
+const alag = santander.find((x) => x.content.includes("Alagamento"));
+caso("N15 cláusula de riscos excluídos com texto na linha é exclusão", alag?.section_kind === "exclusion", alag);
+const bens = santander.find((x) => x.clause_path === "4.2.1");
+caso("N16 'BENS EXCLUÍDOS' também é exclusão", bens?.section_kind === "exclusion", bens);
+const eletricos = santander.find((x) => x.clause_path === "3.1");
+caso("N17 cobertura depois da seção de exclusões continua cobertura", eletricos?.section_kind === "coverage", eletricos);
+const termos = queryTerms("quero aber sobre alagamento");
+caso("N18 palavras de pedido não viram termo de busca", !termos.includes("quero") && termos.includes("alagamento") && termos.includes("inundacao"), termos);
+
+console.log(`\n${ok} de ${total} casos OK (esperados: 31)`);
+if (total !== 31 || ok !== total) { console.error("SUÍTE FALHOU"); process.exit(1); }

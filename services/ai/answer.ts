@@ -23,11 +23,13 @@ import {
   normalizar,
   validarAncoragem,
   type Afirmacao,
+  type Pendencia,
   type Recuperado,
   type SaidaModelo,
 } from "./nucleo";
 import type { Retrieved } from "./retrieval";
 import { vercelOidcToken } from "../../src/lib/db/client";
+import { geminiConfigured, geminiGenerateJson, geminiModel } from "./gemini";
 
 export type Warning =
   | { kind: "vigencia_vencida"; source_title: string; valid_until: string }
@@ -51,6 +53,8 @@ export type AnswerResult = {
   cited: Retrieved[];
   warnings: Warning[];
   suggestedRephrase?: string;
+  /** O que o corretor precisa conferir na apólice ou com a seguradora. */
+  pending: Pendencia[];
   tokensIn: number;
   tokensOut: number;
   costBrl: number;
@@ -172,7 +176,17 @@ async function generativeAnswer(
   chunks: Retrieved[],
   orgInstructions: string,
   model: string,
+  history = "",
 ): Promise<{ out: SaidaModelo; tokensIn: number; tokensOut: number }> {
+  const delimGemini = delimitadorAleatorio();
+  if (geminiConfigured()) {
+    return geminiGenerateJson<SaidaModelo>({
+      model,
+      system: INSTRUCAO_SISTEMA,
+      user: montarMensagem(question, chunks.map(toRecuperado), orgInstructions, delimGemini, history),
+      schema: ESQUEMA_RESPOSTA as unknown as Record<string, unknown>,
+    });
+  }
   const directKey = process.env.ANTHROPIC_API_KEY;
   const gatewayToken = directKey ? "" : await vercelOidcToken();
   const apiKey = directKey || gatewayToken;
@@ -186,7 +200,7 @@ async function generativeAnswer(
   const delim = delimitadorAleatorio();
   const response = await client.messages.create({
     model,
-    max_tokens: 1500,
+    max_tokens: 3000,
     system: INSTRUCAO_SISTEMA,
     tools: [
       {
@@ -196,7 +210,7 @@ async function generativeAnswer(
       },
     ],
     tool_choice: { type: "tool", name: "responder" },
-    messages: [{ role: "user", content: montarMensagem(question, chunks.map(toRecuperado), orgInstructions, delim) }],
+    messages: [{ role: "user", content: montarMensagem(question, chunks.map(toRecuperado), orgInstructions, delim, history) }],
   });
   const block = response.content.find((b) => b.type === "tool_use");
   if (!block || block.type !== "tool_use") throw new Error("Modelo não devolveu a ferramenta de resposta");
@@ -213,12 +227,20 @@ async function generativeAnswer(
  * Nome errado fazia a IA cair em silêncio no modo literal.
  */
 export function defaultModel(economy: boolean): string {
+  if (geminiConfigured()) return geminiModel(economy);
   const direct = !!process.env.ANTHROPIC_API_KEY;
   if (economy) return process.env.ANSWER_MODEL_ECONOMY || (direct ? "claude-haiku-5-5" : "anthropic/claude-haiku-5.5");
   return process.env.ANSWER_MODEL || (direct ? "claude-sonnet-5-5" : "anthropic/claude-sonnet-5.5");
 }
 
+export function generativeProvider(): "gemini" | "anthropic" | "gateway" | null {
+  if (geminiConfigured()) return "gemini";
+  if (process.env.ANTHROPIC_API_KEY) return "anthropic";
+  return process.env.VERCEL && process.env.AI_GENERATIVE_ENABLED === "true" ? "gateway" : null;
+}
+
 export function generativeAvailable(): boolean {
+  if (geminiConfigured()) return true;
   if (process.env.ANTHROPIC_API_KEY) return true;
   return !!process.env.VERCEL && process.env.AI_GENERATIVE_ENABLED === "true";
 }
@@ -234,6 +256,8 @@ export async function answerQuestion(input: {
   chunks: Retrieved[];
   insurerFiltered: boolean;
   orgInstructions?: string;
+  /** Perguntas e respostas anteriores da mesma conversa (contexto, nunca fonte). */
+  history?: string;
   budget: "normal" | "economy" | "exhausted";
   today?: Date;
 }): Promise<AnswerResult> {
@@ -249,7 +273,7 @@ export async function answerQuestion(input: {
     model = defaultModel(input.budget === "economy");
     if (input.budget === "economy") warnings.push({ kind: "orcamento_economico" });
     try {
-      const g = await generativeAnswer(input.question, input.chunks, input.orgInstructions ?? "", model);
+      const g = await generativeAnswer(input.question, input.chunks, input.orgInstructions ?? "", model, input.history ?? "");
       out = g.out;
       tokensIn = g.tokensIn;
       tokensOut = g.tokensOut;
@@ -324,6 +348,7 @@ export async function answerQuestion(input: {
     cited,
     warnings,
     suggestedRephrase: validated.suggested_rephrase,
+    pending: validated.pendencias,
     tokensIn,
     tokensOut,
     costBrl: mode === "generative" ? custoBRL(tokensIn, tokensOut, priceIn, priceOut) : 0,

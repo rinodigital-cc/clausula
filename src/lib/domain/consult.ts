@@ -3,7 +3,7 @@ import { withTenant, isUuid } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { authorize } from "@/lib/authz/policy";
 import { retrieve } from "@services/ai/retrieval";
-import { answerQuestion, type AnswerResult, type Warning } from "@services/ai/answer";
+import { answerQuestion, generativeAvailable, type AnswerResult, type Warning } from "@services/ai/answer";
 import { normalizar } from "@services/ai/nucleo";
 import { defaultSpecialistId } from "@/lib/domain/documents";
 
@@ -60,14 +60,30 @@ export async function ask(session: Session, input: AskInput): Promise<AskResult>
       else if (total >= DAILY_BUDGET_BRL * 0.7) budget = "economy";
     }
 
+    let history = "";
+    let searchText = question;
     if (input.conversationId) {
       const [c] = await tx`SELECT 1 FROM conversations WHERE id = ${input.conversationId} AND user_id = ${session.userId}`;
       if (!c) throw new ConsultError("Conversa não encontrada.");
+      // Contexto da conversa: "E se for enchente?" só faz sentido com a pergunta anterior.
+      const prev = await tx<{ question: string; summary: string }[]>`
+        SELECT question, summary FROM messages WHERE conversation_id = ${input.conversationId}
+        ORDER BY created_at DESC LIMIT 3`;
+      history = prev.reverse().map((m) => `Corretor: ${m.question}\nVera: ${m.summary}`).join("\n\n");
+      const last = prev[prev.length - 1];
+      if (last && question.split(/\s+/).length < 12) searchText = `${last.question} ${question}`;
     }
-    const r = await retrieve(tx, question, { insurerId: input.insurerId, productId: input.productId });
+    const generative = generativeAvailable() && budget !== "exhausted";
+    const r = await retrieve(tx, searchText, {
+      insurerId: input.insurerId,
+      productId: input.productId,
+      // A IA lê e cruza mais trechos; o modo literal continua enxuto.
+      limit: generative ? 12 : 8,
+      expandDefinitions: generative,
+    });
     const [org] = await tx<{ instructions: string | null }[]>`
       SELECT config->>'instructions' AS instructions FROM specialists WHERE deleted_at IS NULL ORDER BY created_at LIMIT 1`;
-    return { ...r, budget, instructions: org?.instructions ?? "" };
+    return { ...r, budget, history, instructions: org?.instructions ?? "" };
   });
 
   // Fase 2: geração fora de transação (chamada de rede pode levar segundos)
@@ -78,6 +94,7 @@ export async function ask(session: Session, input: AskInput): Promise<AskResult>
     chunks: prep.chunks,
     insurerFiltered: !!input.insurerId,
     orgInstructions: prep.instructions,
+    history: prep.history,
     budget: prep.budget,
   });
 
@@ -100,6 +117,7 @@ export async function ask(session: Session, input: AskInput): Promise<AskResult>
     const answerJson = {
       claims: result.claims,
       suggestedRephrase: result.suggestedRephrase ?? null,
+      pending: result.pending,
       retrieved: prep.chunks.length,
     };
     const [m] = await tx<{ id: string }[]>`
@@ -166,7 +184,9 @@ export type MessageView = {
   status: string;
   confidence: "strong" | "partial" | "not_found";
   summary: string;
-  claims: { kind: string; text: string; quote: string; citation: number }[];
+  claims: { kind: string; text: string; quote: string; citation: number; secao?: string; evidencia?: string }[];
+  /** O que conferir na apólice ou com a seguradora (sem citação). */
+  pending: { text: string; evidencia: string; secao?: string }[];
   warnings: Warning[];
   mode: "generative" | "extractive";
   createdAt: Date;
@@ -186,7 +206,7 @@ export async function getConversation(session: Session, conversationId: string) 
     `;
     if (!conv) return null;
     const msgs = await tx<
-      { id: string; question: string; status: string; confidence: MessageView["confidence"]; summary: string; answer: { claims?: MessageView["claims"]; suggestedRephrase?: string | null };
+      { id: string; question: string; status: string; confidence: MessageView["confidence"]; summary: string; answer: { claims?: MessageView["claims"]; suggestedRephrase?: string | null; pending?: MessageView["pending"] };
         warnings: Warning[]; mode: MessageView["mode"]; created_at: Date; my_feedback: string | null }[]
     >`
       SELECT m.id, m.question, m.status, m.confidence, m.summary, m.answer, m.warnings, m.mode, m.created_at,
@@ -209,6 +229,7 @@ export async function getConversation(session: Session, conversationId: string) 
       confidence: m.confidence,
       summary: m.summary,
       claims: m.answer?.claims ?? [],
+      pending: m.answer?.pending ?? [],
       warnings: m.warnings ?? [],
       mode: m.mode,
       createdAt: m.created_at,
