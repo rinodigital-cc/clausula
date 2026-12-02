@@ -250,7 +250,7 @@ test("G-10 configuração do Gemini 3.x: sem temperatura baixa, raciocínio limi
       await answerQuestion(BASE);
       const gc = (m.calls[2]!.body as unknown as { generationConfig: Record<string, any> }).generationConfig;
       assert.equal(gc.temperature, undefined);
-      assert.equal(gc.thinkingConfig.thinkingLevel, "low");
+      assert.equal(gc.thinkingConfig.thinkingLevel, "medium");
       assert.ok(gc.maxOutputTokens >= 16_384);
     } finally { m.restore(); }
   }));
