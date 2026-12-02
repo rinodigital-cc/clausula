@@ -166,10 +166,10 @@ export function toGeminiSchema(schema: JsonSchema): JsonSchema {
   return out;
 }
 
-/** Nível de raciocínio do Gemini 3.x: minimal, low, medium ou high. */
+/** Nível de raciocínio do Gemini 3.x: minimal, low, medium (padrão do Google) ou high. */
 export function geminiThinkingLevel(): string {
   const v = env("GEMINI_THINKING_LEVEL").toLowerCase();
-  return ["minimal", "low", "medium", "high"].includes(v) ? v : "low";
+  return ["minimal", "low", "medium", "high"].includes(v) ? v : "medium";
 }
 
 /**
