@@ -21,7 +21,9 @@
     "cloud:setup": "node scripts/codex-cloud.mjs setup",
     "test:e2e": "playwright test",
     "test:auth": "node --import tsx --test tests/unit/supabase-auth.test.ts",
-    "test:smoke:prod": "playwright test -c playwright.prod.config.ts"
+    "test:smoke:prod": "playwright test -c playwright.prod.config.ts",
+    "backup": "bash scripts/backup/backup.sh",
+    "backup:restore-check": "bash scripts/backup/restore-check.sh"
   },
   "engines": {
     "node": "22.x"
