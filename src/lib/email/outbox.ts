@@ -62,6 +62,11 @@ const DISCLAIMER =
   "A Vera.ia apoia a análise do corretor com base nos documentos da corretora e mostra a fonte; não substitui a apólice nem a seguradora.";
 const SECURITY_NOTE = `A equipe da ${NAME} nunca pede sua senha por e-mail, telefone ou mensagem.`;
 
+/** Assunto em uma linha: quebra de linha num nome não vira cabeçalho novo. */
+function oneLine(s: string): string {
+  return s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/ {2,}/g, " ").trim();
+}
+
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
@@ -135,7 +140,7 @@ export function expiryLabel(days: number): string {
 export function brokerageInvitationEmail(p_: {
   orgId: string; to: string; orgName: string; link: string; expiresDays: number; resend?: boolean; invitationId?: string;
 }): OutgoingEmail {
-  const subject = p_.resend ? `Novo link de acesso à ${NAME}` : `Você foi convidado para acessar a ${NAME}`;
+  const subject = oneLine(p_.resend ? `Novo link de acesso à ${NAME}` : `Você foi convidado para acessar a ${NAME}`);
   const title = p_.resend ? "Seu novo link de acesso" : `Bem-vindo à ${NAME}.`;
   const intro = p_.resend
     ? `Geramos um novo convite para a ${p_.orgName}. O link anterior deixou de valer.`
@@ -167,7 +172,7 @@ export function invitationEmail(p_: {
   orgId: string; to: string; orgName: string; inviterName: string; roleLabel: string; link: string; expiresDays: number;
   resend?: boolean; invitationId?: string;
 }): OutgoingEmail {
-  const subject = p_.resend ? `Novo convite para a ${p_.orgName} na ${NAME}` : `${p_.inviterName} convidou você para a ${p_.orgName} na ${NAME}`;
+  const subject = oneLine(p_.resend ? `Novo convite para a ${p_.orgName} na ${NAME}` : `${p_.inviterName} convidou você para a ${p_.orgName} na ${NAME}`);
   const intro = `${p_.inviterName} convidou você para participar da ${p_.orgName} como ${p_.roleLabel}. Na ${NAME}, você consulta condições gerais e documentos da corretora, e cada resposta mostra o trecho de onde veio.`;
   const expiry = `O convite vale por ${expiryLabel(p_.expiresDays)} e só pode ser usado com o e-mail ${p_.to}.`;
   const text = `${intro}
@@ -191,7 +196,7 @@ ${textFooter(`Você recebeu este e-mail porque ${p_.inviterName} convidou este e
 export function passwordResetEmail(p_: { to: string; link: string; firstAccess: boolean; ttlMinutes?: number }): OutgoingEmail {
   const ttl = p_.ttlMinutes ?? 60;
   const ttlLabel = ttl >= 60 && ttl % 60 === 0 ? `${ttl / 60} hora${ttl === 60 ? "" : "s"}` : `${ttl} minutos`;
-  const subject = p_.firstAccess ? `Crie sua senha da ${NAME}` : `Redefinição de senha da ${NAME}`;
+  const subject = oneLine(p_.firstAccess ? `Crie sua senha da ${NAME}` : `Redefinição de senha da ${NAME}`);
   const title = p_.firstAccess ? "Crie sua senha de acesso" : "Redefina sua senha";
   const intro = p_.firstAccess
     ? "Seu acesso está pronto. Use o botão abaixo para criar sua senha."
@@ -217,7 +222,7 @@ ${textFooter("Você recebeu este e-mail porque houve um pedido de acesso para es
 
 /** 6. Confirmação de e-mail. */
 export function emailConfirmationEmail(p_: { to: string; link: string; expiresHours: number }): OutgoingEmail {
-  const subject = `Confirme seu e-mail na ${NAME}`;
+  const subject = oneLine(`Confirme seu e-mail na ${NAME}`);
   const expiry = `O link vale por ${p_.expiresHours} hora${p_.expiresHours === 1 ? "" : "s"}.`;
   const text = `Confirme que este endereço é seu para concluir o acesso:\n\n${p_.link}\n\n${expiry}\n${textFooter("Você recebeu este e-mail porque este endereço foi cadastrado na Vera.ia.")}`;
   const html = layout({
@@ -231,7 +236,7 @@ export function emailConfirmationEmail(p_: { to: string; link: string; expiresHo
 
 /** 8. Boas-vindas (após o primeiro acesso). */
 export function welcomeEmail(p_: { orgId: string; to: string; name: string; orgName: string; link: string }): OutgoingEmail {
-  const subject = `Boas-vindas à ${NAME}`;
+  const subject = oneLine(`Boas-vindas à ${NAME}`);
   const first = p_.name.split(/\s+/)[0] || p_.name;
   const intro = `${first}, seu acesso à ${p_.orgName} está ativo. Pergunte sobre coberturas, exclusões, franquias e carências: cada resposta mostra o documento, a página e o trecho de onde veio.`;
   const text = `${intro}\n\nEntrar: ${p_.link}\n\n${SECURITY_NOTE}\n${textFooter(`Você recebeu este e-mail porque concluiu o primeiro acesso na ${p_.orgName}.`)}`;
@@ -246,7 +251,7 @@ export function welcomeEmail(p_: { orgId: string; to: string; name: string; orgN
 
 /** 9. Confirmação de alteração de senha. */
 export function passwordChangedEmail(p_: { to: string; recoverLink: string; when: Date }): OutgoingEmail {
-  const subject = `Sua senha da ${NAME} foi alterada`;
+  const subject = oneLine(`Sua senha da ${NAME} foi alterada`);
   const when = p_.when.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
   const intro = `A senha da sua conta foi alterada em ${when} (horário de Brasília) e as outras sessões foram encerradas.`;
   const warn = "Se não foi você, peça uma nova senha agora mesmo pelo link abaixo e avise quem administra a sua corretora.";
@@ -261,7 +266,7 @@ export function passwordChangedEmail(p_: { to: string; recoverLink: string; when
 }
 
 export function gapResolvedEmail(p_: { orgId: string; to: string; question: string; link: string }): OutgoingEmail {
-  const subject = `Sua dúvida agora tem resposta na ${NAME}`;
+  const subject = oneLine(`Sua dúvida agora tem resposta na ${NAME}`);
   const text = `A dúvida "${p_.question}" foi respondida por quem administra a corretora e já aparece nas consultas, com a fonte: ${p_.link}\n${textFooter("Você recebeu este e-mail porque fez esta pergunta na plataforma.")}`;
   const html = layout({
     preheader: "Uma dúvida sua foi respondida.",

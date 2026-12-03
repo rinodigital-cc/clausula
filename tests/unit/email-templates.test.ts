@@ -1,0 +1,66 @@
+/**
+ * Compatibilidade dos e-mails de acesso com Gmail e Outlook (verificação estática).
+ * Não substitui o teste de entrega real (ver docs/execucao/EMAIL-ENTREGA.md).
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { writeFileSync, mkdirSync } from "node:fs";
+import {
+  brokerageInvitationEmail, invitationEmail, passwordResetEmail, emailConfirmationEmail,
+  welcomeEmail, passwordChangedEmail, type OutgoingEmail,
+} from "@/lib/email/outbox";
+
+const LINK = "https://homolog.exemplo.com.br/convite/abc123?x=1&y=2";
+const ORG = `Corretora <script>alert("x")</script> & Filhos Ltda — Unidade Centro-Oeste Expandida`;
+const ORG_ID = "00000000-0000-4000-8000-000000000001";
+
+const casos: Array<[string, OutgoingEmail, string]> = [
+  ["convite de corretora", brokerageInvitationEmail({ orgId: ORG_ID, to: "dona@exemplo.com.br", orgName: ORG, link: LINK, expiresDays: 7 }), LINK],
+  ["reenvio pelo admin", brokerageInvitationEmail({ orgId: ORG_ID, to: "dona@exemplo.com.br", orgName: ORG, link: LINK, expiresDays: 7, resend: true }), LINK],
+  ["convite de usuário", invitationEmail({ orgId: ORG_ID, to: "corretor@exemplo.com.br", orgName: ORG, inviterName: "Ana <b>", roleLabel: "corretor", link: LINK, expiresDays: 7 }), LINK],
+  ["criação de senha", passwordResetEmail({ to: "corretor@exemplo.com.br", link: LINK, firstAccess: true }), LINK],
+  ["recuperação de senha", passwordResetEmail({ to: "corretor@exemplo.com.br", link: LINK, firstAccess: false }), LINK],
+  ["confirmação de e-mail", emailConfirmationEmail({ to: "corretor@exemplo.com.br", link: LINK, expiresHours: 24 }), LINK],
+  ["boas-vindas", welcomeEmail({ orgId: ORG_ID, to: "corretor@exemplo.com.br", name: "Ana", orgName: ORG, link: LINK }), LINK],
+  ["senha alterada", passwordChangedEmail({ to: "corretor@exemplo.com.br", recoverLink: LINK, when: new Date("2026-12-02T15:00:00Z") }), LINK],
+];
+
+const linkHtml = LINK.replace(/&/g, "&amp;");
+
+for (const [nome, m, link] of casos) {
+  test(`e-mail "${nome}" é compatível com Gmail e Outlook`, () => {
+    // Gmail corta mensagens acima de 102 KB ("Mensagem cortada").
+    assert.ok(Buffer.byteLength(m.html, "utf8") < 102 * 1024, "HTML acima de 102 KB");
+    assert.ok(m.subject.length > 0, "assunto vazio");
+    assert.match(m.html, /<html lang="pt-BR"/);
+    assert.match(m.html, /<meta charset="utf-8">/);
+    // Nada que clientes de e-mail bloqueiam ou que pareça phishing.
+    assert.doesNotMatch(m.html, /<script|javascript:|\son[a-z]+=|<form|<iframe/i, "conteúdo ativo no HTML");
+    assert.doesNotMatch(m.html, /<img[^>]+src="https?:/i, "imagem externa (bloqueada por padrão)");
+    // Todo link é https (ou mailto) e o link de ação aparece no HTML e no texto.
+    for (const [, href] of m.html.matchAll(/href="([^"]+)"/g)) assert.match(href!, /^(https:|mailto:)/, `link inseguro: ${href}`);
+    assert.ok(m.html.includes(`href="${linkHtml}"`), "link de ação ausente no HTML");
+    assert.ok(m.text.includes(link), "link de ação ausente na versão texto");
+    // Botão em tabela com bgcolor (Outlook ignora background em <a>).
+    assert.match(m.html, /<td bgcolor="#[0-9A-F]{6}"[^>]*>\s*<a href=/);
+    // Nome vindo de usuário sempre escapado.
+    assert.doesNotMatch(m.html, /<script>alert|Ana <b>/);
+    // Nunca envia senha.
+    assert.doesNotMatch(m.text, /sua senha (é|e):/i);
+  });
+}
+
+test("nome com quebra de linha não injeta cabeçalho no assunto", () => {
+  const org = "Corretora X\r\nBcc: alvo@exemplo.com";
+  for (const m of [
+    brokerageInvitationEmail({ orgId: ORG_ID, to: "a@exemplo.com.br", orgName: org, link: LINK, expiresDays: 7, resend: true }),
+    invitationEmail({ orgId: ORG_ID, to: "a@exemplo.com.br", orgName: org, inviterName: "Ana\nBcc: x@y.z", roleLabel: "corretor", link: LINK, expiresDays: 7 }),
+  ]) assert.doesNotMatch(m.subject, /[\r\n]/, `assunto com quebra de linha: ${JSON.stringify(m.subject)}`);
+});
+
+test("gera prévias HTML para revisão manual", () => {
+  const dir = process.env.EMAIL_PREVIEW_DIR;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  for (const [nome, m] of casos) writeFileSync(`${dir}/${nome.replace(/\W+/g, "-")}.html`, m.html);
+});
