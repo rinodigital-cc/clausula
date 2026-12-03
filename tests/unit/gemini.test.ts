@@ -53,6 +53,7 @@ function withKey<T>(fn: () => Promise<T>): Promise<T> {
 const BASE = { question: "Danos por Água cobre alagamento por chuva forte ou só vazamento de tubulação?", terms: ["alagamento", "chuva"], chunks: CHUNKS, insurerFiltered: false, budget: "normal" as const };
 
 test("G-01 esquema vira o formato do Gemini (sem additionalProperties/maxLength, tipo em maiúsculas)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inspeção livre do JSON enviado ao Google
   const g = toGeminiSchema(ESQUEMA_RESPOSTA as unknown as Record<string, unknown>) as Record<string, any>;
   const txt = JSON.stringify(g);
   assert.ok(!txt.includes("additionalProperties") && !txt.includes("maxLength"));
@@ -248,6 +249,7 @@ test("G-10 configuração do Gemini 3.x: sem temperatura baixa, raciocínio limi
     const m = mockGoogle();
     try {
       await answerQuestion(BASE);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- inspeção livre do JSON enviado ao Google
       const gc = (m.calls[2]!.body as unknown as { generationConfig: Record<string, any> }).generationConfig;
       assert.equal(gc.temperature, undefined);
       assert.equal(gc.thinkingConfig.thinkingLevel, "medium");
