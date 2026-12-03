@@ -1,7 +1,8 @@
 import "server-only";
-import { withTenant, isUuid } from "@/lib/db/client";
+import { withTenant, isUuid, type TenantSql } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { authorize } from "@/lib/authz/policy";
+import { decidirBusca, type Catalogo, type DecisaoBusca } from "@services/ai/followup";
 import { retrieve } from "@services/ai/retrieval";
 import { answerQuestion, generativeAvailable, type AnswerResult, type Warning } from "@services/ai/answer";
 import { normalizar } from "@services/ai/nucleo";
@@ -62,6 +63,7 @@ export async function ask(session: Session, input: AskInput): Promise<AskResult>
 
     let history = "";
     let searchText = question;
+    let lastQuestion: string | null = null;
     if (input.conversationId) {
       const [c] = await tx`SELECT 1 FROM conversations WHERE id = ${input.conversationId} AND user_id = ${session.userId}`;
       if (!c) throw new ConsultError("Conversa não encontrada.");
@@ -70,17 +72,28 @@ export async function ask(session: Session, input: AskInput): Promise<AskResult>
         SELECT question, summary FROM messages WHERE conversation_id = ${input.conversationId}
         ORDER BY created_at DESC LIMIT 3`;
       history = prev.reverse().map((m) => `Corretor: ${m.question}\nVera: ${m.summary}`).join("\n\n");
-      const last = prev[prev.length - 1];
-      if (last && question.split(/\s+/).length < 12) searchText = `${last.question} ${question}`;
+      lastQuestion = prev[prev.length - 1]?.question ?? null;
     }
+    // Pergunta completa busca sozinha; só herda a anterior quando depende dela (regressão P30).
+    const catalogo = await carregarCatalogo(tx);
+    const decisao = decidirBusca(question, lastQuestion, catalogo);
+    searchText = decisao.textoBusca;
     const generative = generativeAvailable() && budget !== "exhausted";
-    const r = await retrieve(tx, searchText, {
-      insurerId: input.insurerId,
-      productId: input.productId,
+    const limite = generative ? 12 : 8;
+    const trocou = decisao.excluir.insurerIds.length + decisao.excluir.productIds.length + decisao.excluir.ramos.length > 0;
+    const bruto = await retrieve(tx, searchText, {
+      insurerId: input.insurerId ?? decisao.restringir.insurerId,
+      productId: input.productId ?? decisao.restringir.productId,
       // A IA lê e cruza mais trechos; o modo literal continua enxuto.
-      limit: generative ? 12 : 8,
+      // Com troca de entidade, busca o dobro: parte dos trechos sai no filtro de pertinência.
+      limit: trocou ? limite * 2 : limite,
       expandDefinitions: generative,
     });
+    const filtrado = decisao.modo === "combinada" ? await filtrarPertinencia(tx, bruto, decisao, catalogo) : bruto;
+    // Busca dobrada só serve ao filtro: volta ao limite normal de trechos de busca (a expansão fica toda).
+    const r = trocou
+      ? { ...filtrado, chunks: [...filtrado.chunks.filter((c) => c.via === "search").slice(0, limite), ...filtrado.chunks.filter((c) => c.via !== "search")] }
+      : filtrado;
     const [org] = await tx<{ instructions: string | null }[]>`
       SELECT config->>'instructions' AS instructions FROM specialists WHERE deleted_at IS NULL ORDER BY created_at LIMIT 1`;
     return { ...r, budget, history, instructions: org?.instructions ?? "" };
@@ -303,4 +316,45 @@ export async function knowledgeOverview(session: Session) {
     `;
     return { docs: counts?.docs ?? 0, insurerCount: counts?.insurers ?? 0, insurers, titles };
   });
+}
+
+async function carregarCatalogo(tx: TenantSql): Promise<Catalogo> {
+  const insurers = await tx<{ id: string; name: string }[]>`SELECT id, name FROM insurers`;
+  const products = await tx<{ id: string; name: string; line: string; insurer_id: string }[]>`
+    SELECT id, name, line, insurer_id FROM products`;
+  return { insurers, products: products.map((p) => ({ id: p.id, name: p.name, line: p.line, insurerId: p.insurer_id })) };
+}
+
+/**
+ * Busca combinada com a pergunta anterior: cada trecho precisa provar que é pertinente à
+ * pergunta ATUAL. Sai o que pertence a seguradora/produto/ramo trocados e, se a pergunta atual
+ * tem assunto próprio ("E a franquia?"), o trecho precisa falar desse assunto. Sem trecho
+ * pertinente, o resultado fica vazio e a resposta é "não encontrei" — nunca a resposta da anterior.
+ */
+async function filtrarPertinencia(
+  tx: TenantSql,
+  r: Awaited<ReturnType<typeof retrieve>>,
+  d: DecisaoBusca,
+  cat: Catalogo,
+): Promise<Awaited<ReturnType<typeof retrieve>>> {
+  const ramoDoProduto = new Map(cat.products.map((p) => [p.id, p.line]));
+  let chunks = r.chunks.filter(
+    (c) =>
+      !(c.insurer_id && d.excluir.insurerIds.includes(c.insurer_id)) &&
+      !(c.product_id && d.excluir.productIds.includes(c.product_id)) &&
+      !(c.product_id && d.excluir.ramos.includes(ramoDoProduto.get(c.product_id) ?? "")),
+  );
+  if (d.termosObrigatorios.length > 0 && chunks.length > 0) {
+    const ids = chunks.filter((c) => c.via === "search").map((c) => c.chunk_id);
+    const tsq = d.termosObrigatorios.join(" | ");
+    const ok = ids.length
+      ? await tx<{ id: string }[]>`
+          SELECT id FROM chunks WHERE id = ANY(${ids}::uuid[]) AND content_tsv @@ to_tsquery('pt_unaccent', ${tsq})`
+      : [];
+    const pertinentes = new Set(ok.map((o) => o.id));
+    const versoes = new Set(chunks.filter((c) => pertinentes.has(c.chunk_id)).map((c) => c.source_version_id));
+    // Trechos de exclusão/condição trazidos pela expansão só ficam se o documento tem trecho pertinente.
+    chunks = chunks.filter((c) => (c.via === "search" ? pertinentes.has(c.chunk_id) : versoes.has(c.source_version_id)));
+  }
+  return { ...r, chunks };
 }
