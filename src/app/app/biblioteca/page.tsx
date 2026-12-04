@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireTenant } from "@/lib/auth/web";
+import { activeOrgName, requireTenant } from "@/lib/auth/web";
+import { OrgScope } from "@/ui/org";
 import { DOC_TYPES, listDocuments } from "@/lib/domain/documents";
 import { knowledgeOverview } from "@/lib/domain/consult";
 import { can } from "@/lib/authz/policy";
@@ -11,9 +12,10 @@ export const metadata: Metadata = { title: "Documentos" };
 export default async function BibliotecaPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { session } = await requireTenant("library.browse");
-  const [overview, docs] = await Promise.all([
+  const [overview, docs, orgName] = await Promise.all([
     knowledgeOverview(session),
     listDocuments(session, { q: sp.q, insurerId: sp.seguradora || undefined }),
+    activeOrgName(session),
   ]);
   // O corretor vê apenas documentos prontos (a própria consulta aplica o mesmo filtro).
   const ready = docs.filter((d) => d.status === "ready" || d.status === "ready_with_warnings");
@@ -22,6 +24,7 @@ export default async function BibliotecaPage({ searchParams }: { searchParams: P
   return (
     <main className="container" style={{ paddingTop: "var(--s-8)", paddingBottom: "var(--s-16)" }}>
       <div className="stack-lg">
+        <OrgScope orgName={orgName} />
         <PageHead title="Documentos" lead="A base que a IA consulta para responder. Nada fora desta lista entra nas respostas.">
           {can(session, "source.write") ? <Link className="btn btn-secondary" href="/admin/biblioteca">Gerenciar documentos</Link> : null}
         </PageHead>

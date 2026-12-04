@@ -6,7 +6,7 @@ import { workerPool } from "@/lib/db/client";
 import { dispatchEmails, syncDeliveryStatus } from "../../../services/worker/email";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requirePlatformAdmin, requireTenant } from "@/lib/auth/web";
+import { activeOrgName, requirePlatformAdmin, requireTenant } from "@/lib/auth/web";
 import type { ActionState } from "@/ui/ActionForm";
 import { setFlash } from "@/lib/flash";
 import { ForbiddenError } from "@/lib/authz/policy";
@@ -34,8 +34,14 @@ const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 // ------------------------------------------------------------- biblioteca
 export async function uploadAction(_: ActionState, form: FormData): Promise<ActionState> {
   const { session } = await requireTenant("source.write");
+  // A tela mostrou "Enviando para: X". Se a corretora ativa mudou depois
+  // (troca em outra aba), recusa em vez de gravar na biblioteca errada.
+  if (s(form, "corretora") !== session.orgId) {
+    return { error: "A corretora ativa mudou desde que esta página abriu (talvez em outra aba). Recarregue a página e confira o destino antes de enviar." };
+  }
   const file = form.get("arquivo");
   if (!(file instanceof File)) return { error: "Selecione um arquivo PDF." };
+  const orgName = await activeOrgName(session);
   let sourceId: string;
   try {
     const r = await uploadDocument(session, {
@@ -55,7 +61,7 @@ export async function uploadAction(_: ActionState, form: FormData): Promise<Acti
     return { error: safeMessage(e) };
   }
   revalidatePath("/admin/biblioteca");
-  await setFlash("success", "Documento recebido. O processamento começa em instantes e a situação aparece abaixo.");
+  await setFlash("success", `Documento recebido na biblioteca da ${orgName}. O processamento começa em instantes e a situação aparece abaixo.`);
   redirect(`/admin/biblioteca/${sourceId}`);
 }
 

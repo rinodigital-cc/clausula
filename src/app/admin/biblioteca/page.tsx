@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireTenant } from "@/lib/auth/web";
+import { activeOrgName, requireTenant } from "@/lib/auth/web";
+import { OrgScope, UploadDestination } from "@/ui/org";
 import { DOC_TYPES, listDocuments } from "@/lib/domain/documents";
 import { listCatalog } from "@/lib/domain/catalog";
 import { uploadAction } from "@/app/actions/admin";
@@ -26,9 +27,10 @@ const FILTERS: [string, string][] = [
 export default async function AdminBiblioteca({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { session } = await requireTenant("source.write");
-  const [docs, catalog] = await Promise.all([
+  const [docs, catalog, orgName] = await Promise.all([
     listDocuments(session, { q: sp.q, status: sp.status, includeInactive: true }),
     listCatalog(session),
+    activeOrgName(session),
   ]);
   const busy = docs.some((d) => d.status === "queued" || d.status === "processing" || d.pendingVersionStatus === "queued" || d.pendingVersionStatus === "processing");
   const docTypes = Object.entries(DOC_TYPES).filter(([k]) => k !== "nota_interna");
@@ -37,6 +39,7 @@ export default async function AdminBiblioteca({ searchParams }: { searchParams: 
   return (
     <div className="stack-lg">
       <AutoRefresh active={busy} />
+      <OrgScope orgName={orgName} />
       <FlashMessage />
       <PageHead title="Documentos" lead="A base que a IA consulta para responder aos corretores. Só entra na consulta o que estiver pronto e ativo." />
 
@@ -53,7 +56,8 @@ export default async function AdminBiblioteca({ searchParams }: { searchParams: 
                 Dica: <Link href="/admin/catalogo">cadastre as seguradoras</Link> antes para organizar a biblioteca e permitir filtrar a consulta.
               </p>
             ) : null}
-            <div className="row">
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <UploadDestination orgId={session.orgId} orgName={orgName} />
               <SubmitButton pendingLabel="Enviando…">Enviar documento</SubmitButton>
             </div>
           </ActionForm>

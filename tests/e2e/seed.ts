@@ -33,6 +33,10 @@ async function seed() {
   const ownerB = await registerAndAccept({ token: b.inviteLink.split("/convite/")[1]!, name: "Bia (SIMULAÇÃO)", password });
   const sessionA = (await resolveSession(ownerA.userId, a.orgId))!;
   const sessionB = (await resolveSession(ownerB.userId, b.orgId))!;
+  // Implantador (SIMULAÇÃO) que participa das duas corretoras, como o operador faz na implantação.
+  const [imp] = await admin<{ id: string }[]>`INSERT INTO users (email, name, password_hash)
+    VALUES ('imp@vera.test', 'Implantador (SIMULAÇÃO)', ${await hashPassword(password)}) RETURNING id`;
+  await admin`INSERT INTO memberships (org_id, user_id, role, joined_at) VALUES (${a.orgId}, ${imp!.id}, 'admin', now() - interval '1 minute'), (${b.orgId}, ${imp!.id}, 'admin', now())`;
   const pdf = (name: string) => new File([readFileSync(`tests/fixtures/pdfs/${name}`)], name, { type: "application/pdf" });
   const docA = await uploadDocument(sessionA, { file: pdf("aurora-residencial-v4.pdf"), title: "Residencial Aurora (SIMULAÇÃO)", docType: "condicoes_gerais", rightsConfirmed: true });
   const docB = await uploadDocument(sessionB, { file: pdf("cardeal-vida-org-b.pdf"), title: "Vida Cardeal (SIMULAÇÃO)", docType: "condicoes_gerais", rightsConfirmed: true });

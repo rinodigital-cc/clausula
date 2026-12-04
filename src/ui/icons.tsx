@@ -41,3 +41,4 @@ export const IconClock = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="9" /><
 export const IconThumbUp = (p: P) => <Svg {...p}><path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 013 2l-1 4h5a2 2 0 012 2.3l-1.2 6A2 2 0 0116.8 20H7" /></Svg>;
 export const IconHalf = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 010 18z" fill="currentColor" stroke="none" /></Svg>;
 export const IconSettings = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></Svg>;
+export const IconSwap = (p: P) => <Svg {...p}><path d="M7 4l-3 3 3 3M4 7h13M17 20l3-3-3-3M20 17H7" /></Svg>;

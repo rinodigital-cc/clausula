@@ -4,6 +4,7 @@ import { can, ROLE_LABEL } from "@/lib/authz/policy";
 import { initials } from "@/ui/components";
 import { BRAND, Wordmark } from "@/ui/brand";
 import { NavTabs } from "@/app/app/NavTabs";
+import { OrgSwitcher } from "@/app/app/OrgSwitcher";
 import { logoutAction, switchOrgAction } from "@/app/actions/auth";
 
 /** Cabeçalho comum do aplicativo e da administração. */
@@ -16,11 +17,17 @@ export async function AppHeader() {
   return (
     <header className="app-header">
         <div className="inner">
-          <Link href="/app" className="brandmark" aria-label={`${BRAND.name}: ${current?.orgName ?? ""}, ir para a consulta`}>
-            <Wordmark size={19} />
+          <div className="brandmark">
+            <Link href="/app" className="brand-home" aria-label={`${BRAND.name}, ir para a consulta`}>
+              <Wordmark size={19} />
+            </Link>
             <span className="sep" aria-hidden="true" />
-            <span className="org">{current?.orgName}</span>
-          </Link>
+            <OrgSwitcher
+              current={current?.orgName ?? ""}
+              others={memberships.filter((m) => m.orgId !== session.orgId).map((m) => ({ orgId: m.orgId, orgName: m.orgName }))}
+              action={switchOrgAction}
+            />
+          </div>
           <NavTabs
             items={[
               { href: "/app", label: "Consulta", exact: true },
@@ -40,16 +47,6 @@ export async function AppHeader() {
                   <div className="muted">{user.email}</div>
                   <div className="muted">{ROLE_LABEL[session.role]} · {current?.orgName}</div>
                 </div>
-                {memberships.length > 1
-                  ? memberships
-                      .filter((m) => m.orgId !== session.orgId)
-                      .map((m) => (
-                        <form key={m.orgId} action={switchOrgAction}>
-                          <input type="hidden" name="orgId" value={m.orgId} />
-                          <button type="submit">Trocar para {m.orgName}</button>
-                        </form>
-                      ))
-                  : null}
                 {user.isPlatformAdmin ? <Link href="/plataforma">Painel da plataforma</Link> : null}
                 <form action={logoutAction}>
                   <button type="submit">Sair</button>

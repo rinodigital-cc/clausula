@@ -219,6 +219,12 @@ export const getMemberships = cache(async (userId: string): Promise<Membership[]
   );
 });
 
+/** Nome da corretora ativa da sessão (a mesma que o RLS usa para filtrar). */
+export async function activeOrgName(session: Session): Promise<string> {
+  const memberships = await getMemberships(session.userId);
+  return memberships.find((m) => m.orgId === session.orgId)?.orgName ?? "corretora ativa";
+}
+
 /** Sessão de tenant (org ativa) — ou null se o vínculo deixou de existir. */
 export const getTenant = cache(async (): Promise<{ user: CurrentUser; session: Session } | null> => {
   const user = await getCurrentUser();
