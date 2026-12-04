@@ -313,3 +313,79 @@ export async function brokerageEmailHistory(actor: CurrentUser, orgId: string): 
       ORDER BY e.created_at DESC LIMIT 30`,
   );
 }
+
+export type BrokerageDocRow = {
+  id: string;
+  title: string;
+  docType: string;
+  insurer: string | null;
+  sourceStatus: string;
+  versionStatus: string | null;
+  versionNumber: number | null;
+  fileSize: number | null;
+  pageCount: number | null;
+  validUntil: Date | null;
+  updatedAt: Date;
+};
+
+/**
+ * PDFs de uma corretora, só o cadastro (nome, seguradora, situação, datas).
+ * O papel da plataforma não lê páginas, trechos nem a chave do arquivo: para
+ * abrir ou mexer, o operador entra na corretora (enterBrokerage).
+ * `available: false` quando o banco ainda não recebeu a migração 0020.
+ */
+export async function listBrokerageDocuments(
+  actor: CurrentUser,
+  orgId: string,
+): Promise<{ available: boolean; rows: BrokerageDocRow[] }> {
+  assertPlatform(actor);
+  try {
+    const rows = await withPlatform("lista de PDFs da corretora", (db) =>
+      db<BrokerageDocRow[]>`
+        SELECT s.id, s.title, s.doc_type AS "docType", i.name AS insurer, s.status AS "sourceStatus",
+               v.status AS "versionStatus", v.version_number AS "versionNumber", v.file_size AS "fileSize",
+               v.page_count AS "pageCount", v.valid_until AS "validUntil",
+               greatest(s.updated_at, coalesce(v.updated_at, s.updated_at)) AS "updatedAt"
+        FROM knowledge_sources s
+        LEFT JOIN source_versions v ON v.source_id = s.id AND v.org_id = s.org_id AND v.is_current
+        LEFT JOIN insurers i ON i.id = s.insurer_id AND i.org_id = s.org_id
+        WHERE s.org_id = ${orgId} AND s.deleted_at IS NULL
+        ORDER BY s.status = 'active' DESC, greatest(s.updated_at, coalesce(v.updated_at, s.updated_at)) DESC
+        LIMIT 300`,
+    );
+    return { available: true, rows };
+  } catch (e) {
+    if ((e as { code?: string }).code === "42501") return { available: false, rows: [] };
+    throw e;
+  }
+}
+
+/**
+ * Operador entra na corretora como administrador para abrir, subir ou trocar
+ * PDFs. Fica registrado no histórico de auditoria da corretora. Idempotente:
+ * se já participa (inclusive desativado), reativa como administrador sem
+ * mexer em quem é responsável.
+ */
+export async function enterBrokerage(actor: CurrentUser, orgId: string): Promise<void> {
+  assertPlatform(actor);
+  await withPlatform("entrada do operador na corretora", (db) =>
+    db.begin(async (tx) => {
+      const [org] = await tx<{ id: string }[]>`
+        SELECT id FROM organizations WHERE id = ${orgId} AND deleted_at IS NULL AND status <> 'cancelled'`;
+      if (!org) throw new Error("Corretora não encontrada ou cancelada.");
+      const [prev] = await tx<{ role: string; status: string }[]>`
+        SELECT role, status FROM memberships WHERE org_id = ${orgId} AND user_id = ${actor.userId}`;
+      if (!prev) {
+        await tx`INSERT INTO memberships (org_id, user_id, role, invited_by)
+                 VALUES (${orgId}, ${actor.userId}, 'admin', ${actor.userId})`;
+      } else if (prev.status !== "active") {
+        await tx`UPDATE memberships SET status = 'active', role = CASE WHEN role = 'owner' THEN role ELSE 'admin' END
+                 WHERE org_id = ${orgId} AND user_id = ${actor.userId}`;
+      }
+      await tx`
+        INSERT INTO audit_logs (org_id, actor_id, action, entity_type, entity_id, metadata)
+        VALUES (${orgId}, ${actor.userId}, 'platform.entered_brokerage', 'organization', ${orgId},
+                ${JSON.stringify({ by: "platform", already_member: prev?.status === "active" })}::text::jsonb)`;
+    }),
+  );
+}
