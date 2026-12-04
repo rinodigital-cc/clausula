@@ -87,7 +87,12 @@ export async function acceptLoggedInAction(_: FormState, form: FormData): Promis
   redirect("/app?bemvindo=1");
 }
 
+/** Seções para onde a troca de corretora pode voltar (nunca um id da corretora anterior). */
+const SECOES = new Set(["/app", "/app/historico", "/app/biblioteca", "/admin", "/admin/biblioteca", "/admin/equipe", "/admin/catalogo", "/admin/lacunas", "/admin/qualidade"]);
+
 export async function switchOrgAction(form: FormData): Promise<void> {
   const ok = await switchOrganization(String(form.get("orgId") ?? ""));
-  redirect(ok ? "/app" : "/sem-acesso");
+  if (!ok) redirect("/sem-acesso");
+  const voltar = String(form.get("voltar") ?? "");
+  redirect(SECOES.has(voltar) ? voltar : voltar.startsWith("/admin") ? "/admin" : "/app");
 }

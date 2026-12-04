@@ -157,6 +157,84 @@ test("PDF enviado pela administração é processado pelo worker", async ({ page
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Upload E2E ${run} (SIMULAÇÃO)`);
 });
 
+async function uploadForm(page: Page, run: string) {
+  const pdf = Buffer.concat([readFileSync("tests/fixtures/pdfs/atlantica-residencial-v2.pdf"), Buffer.from(`\n%e2e-${run}\n`)]);
+  await page.getByLabel("Arquivo PDF").setInputFiles({ name: `escopo-${run}.pdf`, mimeType: "application/pdf", buffer: pdf });
+  await page.getByLabel("Título", { exact: true }).fill(`Escopo ${run} (SIMULAÇÃO)`);
+  await page.getByRole("checkbox").check();
+}
+
+test("Documentos mostram de qual corretora é a biblioteca e para onde vai o envio", async ({ page }) => {
+  await login(page);
+  await page.goto("/admin/biblioteca?enviar=1");
+  await expect(page.getByTestId("org-scope")).toHaveText("Biblioteca da Corretora Aurora (SIMULAÇÃO). Só esta corretora vê estes documentos.");
+  await expect(page.getByTestId("upload-destination")).toHaveText(/Enviando para\s*Corretora Aurora \(SIMULAÇÃO\)/);
+  // Quem participa de uma corretora só vê o nome, sem seletor.
+  await expect(page.getByRole("group", { name: "Trocar de corretora" })).toHaveCount(0);
+  await page.goto("/app/biblioteca");
+  await expect(page.getByTestId("org-scope")).toContainText("Biblioteca da Corretora Aurora (SIMULAÇÃO)");
+});
+
+test("implantador troca de corretora no cabeçalho e cada biblioteca fica separada", async ({ page }) => {
+  await login(page, "imp@vera.test");
+  await page.goto("/admin/biblioteca");
+  await expect(page.getByTestId("org-scope")).toContainText("Corretora Aurora (SIMULAÇÃO)");
+  await expect(page.getByRole("link", { name: "Residencial Aurora (SIMULAÇÃO)" })).toBeVisible();
+  await expect(page.getByText("Vida Cardeal (SIMULAÇÃO)", { exact: true })).toHaveCount(0);
+
+  // Troca num clique e continua em Documentos.
+  await page.getByLabel(/^Corretora ativa: Corretora Aurora \(SIMULAÇÃO\)\. Trocar de corretora$/).click();
+  await page.getByRole("button", { name: "Trocar para Corretora Cardeal (SIMULAÇÃO)" }).click();
+  await expect(page).toHaveURL(/\/admin\/biblioteca$/);
+  await expect(page.getByTestId("org-scope")).toContainText("Corretora Cardeal (SIMULAÇÃO)");
+  await expect(page.getByRole("link", { name: "Vida Cardeal (SIMULAÇÃO)" })).toBeVisible();
+  await expect(page.getByText("Residencial Aurora (SIMULAÇÃO)", { exact: true })).toHaveCount(0);
+
+  // Envio vai para a corretora mostrada e não aparece na outra.
+  const run = uid();
+  await page.goto("/admin/biblioteca?enviar=1");
+  await expect(page.getByTestId("upload-destination")).toContainText("Corretora Cardeal (SIMULAÇÃO)");
+  await uploadForm(page, run);
+  await page.getByRole("button", { name: "Enviar documento", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/biblioteca\//);
+  await expect(page.getByText("Documento recebido na biblioteca da Corretora Cardeal (SIMULAÇÃO).", { exact: false })).toBeVisible();
+  await expect(page.getByTestId("org-scope")).toHaveText("Documento da biblioteca da Corretora Cardeal (SIMULAÇÃO). Só esta corretora vê este documento.");
+
+  await page.getByLabel(/^Corretora ativa: Corretora Cardeal \(SIMULAÇÃO\)\. Trocar de corretora$/).click();
+  await page.getByRole("button", { name: "Trocar para Corretora Aurora (SIMULAÇÃO)" }).click();
+  // Estava num documento da Cardeal: volta para a lista de Documentos da Aurora, nunca para o documento.
+  await expect(page).toHaveURL(/\/admin\/biblioteca$/);
+  await expect(page.getByText(`Escopo ${run} (SIMULAÇÃO)`, { exact: true })).toHaveCount(0);
+});
+
+test("envio é recusado se a corretora ativa mudou em outra aba", async ({ page, context }) => {
+  await login(page, "imp@vera.test");
+  await page.goto("/admin/biblioteca?enviar=1");
+  const shown = (await page.getByTestId("upload-destination").innerText()).replace(/^Enviando para\s*/, "").trim();
+  const other = shown.includes("Aurora") ? "Corretora Cardeal (SIMULAÇÃO)" : "Corretora Aurora (SIMULAÇÃO)";
+  const run = uid();
+  await uploadForm(page, run);
+
+  const tab = await context.newPage();
+  await tab.goto("/admin");
+  await tab.getByLabel(/^Corretora ativa: .*Trocar de corretora$/).click();
+  await tab.getByRole("button", { name: `Trocar para ${other}` }).click();
+  await expect(tab).toHaveURL(/\/admin$/);
+
+  await page.getByRole("button", { name: "Enviar documento", exact: true }).click();
+  await expect(page.getByText("A corretora ativa mudou desde que esta página abriu")).toBeVisible();
+  for (const org of [shown, other]) {
+    await tab.goto("/admin/biblioteca");
+    if (!(await tab.getByTestId("org-scope").innerText()).includes(org)) {
+      await tab.getByLabel(/^Corretora ativa: .*Trocar de corretora$/).click();
+      await tab.getByRole("button", { name: `Trocar para ${org}` }).click();
+    }
+    await expect(tab.getByTestId("org-scope")).toContainText(org);
+    await expect(tab.getByText(`Escopo ${run} (SIMULAÇÃO)`, { exact: true })).toHaveCount(0);
+  }
+  await tab.close();
+});
+
 test("acessibilidade das telas públicas, consulta e plataforma", async ({ page }) => {
   const scan = async () => {
     await page.evaluate(async () => {
@@ -178,6 +256,12 @@ test("acessibilidade das telas públicas, consulta e plataforma", async ({ page 
   await page.context().clearCookies();
   await login(page, "operacao@apoia.test");
   for (const route of ["/plataforma", "/plataforma/nova", "/plataforma/interessados"]) { await page.goto(route); await scan(); }
+  // Biblioteca com faixa da corretora, destino do envio e seletor aberto.
+  await page.context().clearCookies();
+  await login(page, "imp@vera.test");
+  await page.goto("/admin/biblioteca?enviar=1");
+  await page.getByLabel(/^Corretora ativa: .*Trocar de corretora$/).click();
+  await scan();
 });
 
 

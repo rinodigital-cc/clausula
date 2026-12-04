@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireTenant } from "@/lib/auth/web";
+import { activeOrgName, requireTenant } from "@/lib/auth/web";
+import { OrgScope, UploadDestination } from "@/ui/org";
 import { DOC_TYPES, getDocument } from "@/lib/domain/documents";
 import { listCatalog } from "@/lib/domain/catalog";
 import { reprocessAction, toggleSourceAction, uploadAction } from "@/app/actions/admin";
@@ -33,7 +34,7 @@ function size(n: number | null) {
 export default async function AdminDocumento({ params }: { params: Promise<{ sourceId: string }> }) {
   const { sourceId } = await params;
   const { session } = await requireTenant("source.write");
-  const [doc, catalog] = await Promise.all([getDocument(session, sourceId), listCatalog(session)]);
+  const [doc, catalog, orgName] = await Promise.all([getDocument(session, sourceId), listCatalog(session), activeOrgName(session)]);
   if (!doc) notFound();
   const { source, versions, clauses } = doc;
   const current = versions.find((v) => v.isCurrent) ?? versions[0];
@@ -47,6 +48,7 @@ export default async function AdminDocumento({ params }: { params: Promise<{ sou
       <Link href="/admin/biblioteca" className="back-link">
         <IconArrowLeft size={16} /> Documentos
       </Link>
+      <OrgScope orgName={orgName} kind="document" />
       <FlashMessage />
 
       <div className="page-head">
@@ -162,7 +164,10 @@ export default async function AdminDocumento({ params }: { params: Promise<{ sou
           <ActionForm action={uploadAction} encType="multipart/form-data" ariaLabel="Enviar nova versão">
             <input type="hidden" name="substituir" value={source.id} />
             <UploadFields maxUploadMb={process.env.VERCEL ? 3 : 25} insurers={catalog} docTypes={docTypes} defaults={{ title: source.title, insurerId: source.insurerId, productId: source.productId, docType: source.docType }} />
-            <div className="row"><SubmitButton pendingLabel="Enviando…">Enviar nova versão</SubmitButton></div>
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <UploadDestination orgId={session.orgId} orgName={orgName} />
+              <SubmitButton pendingLabel="Enviando…">Enviar nova versão</SubmitButton>
+            </div>
           </ActionForm>
         </section>
       ) : null}
