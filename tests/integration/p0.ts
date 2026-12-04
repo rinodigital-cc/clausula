@@ -15,7 +15,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { closePools, withPlatform, withTenant } from "@/lib/db/client";
 import { resolveSession, type Session } from "@/lib/auth/session";
-import { brokerageEmailHistory, createBrokerage, listBrokerages, reissueOwnerInvite } from "@/lib/domain/platform";
+import { brokerageEmailHistory, createBrokerage, enterBrokerage, listBrokerageDocuments, listBrokerages, reissueOwnerInvite } from "@/lib/domain/platform";
 import {
   acceptInvitation,
   inviteMember,
@@ -320,6 +320,26 @@ async function main() {
   await expectThrow("I11", "papel do worker não lê usuários", () => worker`SELECT count(*) FROM users`, /permission denied/);
   await expectThrow("I12", "formulário público não lê leads", () => publicDb`SELECT count(*) FROM leads`, /permission denied/);
   await expectThrow("I13", "worker sem contexto de corretora não lê trechos (falha fechada)", () => worker`SELECT count(*) FROM chunks`, /current_org|contexto/);
+
+  // ---------------------------------------------------------------- painel da plataforma: PDFs por corretora
+  const docsA = await listBrokerageDocuments(operator, a.orgId);
+  const docsB = await listBrokerageDocuments(operator, b.orgId);
+  check("I14", "plataforma lista os PDFs de cada corretora sem misturar", docsA.available && docsB.available
+    && docsB.rows.length === 1 && docsB.rows[0]!.title.includes("Cardeal") && !docsA.rows.some((d) => d.title.includes("Cardeal")),
+    { a: docsA.rows.map((d) => d.title), b: docsB.rows.map((d) => d.title) });
+  check("I15", "lista da plataforma traz só cadastro (sem chave do arquivo nem conteúdo)",
+    docsA.rows.every((d) => !("fileKey" in d) && !("content" in d)), Object.keys(docsA.rows[0] ?? {}));
+  await expectThrow("I16", "plataforma continua sem ler a chave do PDF no armazenamento", () => platformDb`SELECT file_key FROM source_versions LIMIT 1`, /permission denied/);
+  await expectThrow("I17", "quem não é operador não entra em corretora pelo painel", () => enterBrokerage({ ...operator, isPlatformAdmin: false }, b.orgId), /plataforma|permiss/i);
+  await enterBrokerage(operator, b.orgId);
+  await enterBrokerage(operator, b.orgId);
+  const [entered] = await admin<{ members: number; audits: number; role: string }[]>`
+    SELECT (SELECT count(*)::int FROM memberships WHERE org_id = ${b.orgId} AND user_id = ${operator.userId} AND status = 'active') AS members,
+           (SELECT count(*)::int FROM audit_logs WHERE org_id = ${b.orgId} AND actor_id = ${operator.userId} AND action = 'platform.entered_brokerage') AS audits,
+           (SELECT role FROM memberships WHERE org_id = ${b.orgId} AND user_id = ${operator.userId}) AS role`;
+  check("I18", "operador entra na corretora como administrador, sem duplicar, e cada entrada fica auditada",
+    entered?.members === 1 && entered?.role === "admin" && entered?.audits === 2, entered);
+  await admin`DELETE FROM memberships WHERE org_id = ${b.orgId} AND user_id = ${operator.userId}`;
 
   // ---------------------------------------------------------------- lacuna → conhecimento interno
   const gaps = await listGaps(ownerA);

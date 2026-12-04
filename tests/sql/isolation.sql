@@ -1,5 +1,5 @@
 -- =====================================================================
--- tests/sql/isolation.sql — Apoia Seguro   @casos-esperados: 47
+-- tests/sql/isolation.sql — Apoia Seguro   @casos-esperados: 50
 --
 -- PARTE 1 (T1–T17): suíte herdada do Cláusula (Milestone 1), sem mudança
 -- de lógica; só o TRUNCATE inclui as tabelas novas.
@@ -416,6 +416,13 @@ BEGIN
   SET LOCAL ROLE app_platform;
   BEGIN PERFORM count(*) FROM chunks; ok := 'PERMITIU'; EXCEPTION WHEN insufficient_privilege THEN ok := 'BLOQUEADO'; END;
   PERFORM check_it('A28 plataforma não lê conteúdo de documentos', 'BLOQUEADO', ok);
+  -- 0020: a plataforma lista os PDFs (cadastro) de cada corretora, sem conteúdo.
+  BEGIN PERFORM count(title) FROM knowledge_sources; ok := 'PERMITIU'; EXCEPTION WHEN insufficient_privilege THEN ok := 'BLOQUEADO'; END;
+  PERFORM check_it('A28b plataforma lista nome dos PDFs das corretoras', 'PERMITIU', ok);
+  BEGIN PERFORM count(file_key) FROM source_versions; ok := 'PERMITIU'; EXCEPTION WHEN insufficient_privilege THEN ok := 'BLOQUEADO'; END;
+  PERFORM check_it('A28c plataforma não lê a chave do PDF no armazenamento', 'BLOQUEADO', ok);
+  BEGIN PERFORM count(*) FROM document_pages; ok := 'PERMITIU'; EXCEPTION WHEN insufficient_privilege THEN ok := 'BLOQUEADO'; END;
+  PERFORM check_it('A28d plataforma não lê páginas de documentos', 'BLOQUEADO', ok);
   RESET ROLE;
 END $$;
 

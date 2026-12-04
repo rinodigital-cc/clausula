@@ -271,3 +271,22 @@ test("/admin encaminha operador para a administração central", async ({ page }
   await expect(page).toHaveURL(/\/plataforma$/);
   await expect(page.getByRole("heading", { name: "Corretoras", exact: true })).toBeVisible();
 });
+
+// Por último: deixa o operador como membro da Aurora (muda o destino de /admin).
+test("operador vê os PDFs de cada corretora e entra na biblioteca dela", async ({ page }) => {
+  await login(page, "operacao@apoia.test");
+  await page.goto("/plataforma");
+  await page.getByRole("link", { name: "Corretora Aurora (SIMULAÇÃO)" }).first().click();
+  await expect(page).toHaveURL(/\/plataforma\/corretoras\//);
+  const pdfs = page.getByRole("table", { name: "PDFs da corretora Corretora Aurora (SIMULAÇÃO)" });
+  await expect(pdfs).toBeVisible();
+  await expect(pdfs.getByText("Residencial Aurora (SIMULAÇÃO)", { exact: true })).toBeVisible();
+  await expect(pdfs.getByText("Vida Cardeal (SIMULAÇÃO)", { exact: true })).toHaveCount(0);
+  // Só cadastro: nenhum link para abrir ou baixar o PDF a partir do painel.
+  await expect(pdfs.getByRole("link")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Entrar nesta corretora" }).click();
+  await expect(page).toHaveURL(/\/admin\/biblioteca$/);
+  await expect(page.getByTestId("org-scope")).toContainText("Corretora Aurora (SIMULAÇÃO)");
+  await expect(page.getByRole("link", { name: "Residencial Aurora (SIMULAÇÃO)" })).toBeVisible();
+});

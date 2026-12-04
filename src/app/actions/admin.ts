@@ -6,7 +6,7 @@ import { workerPool } from "@/lib/db/client";
 import { dispatchEmails, syncDeliveryStatus } from "../../../services/worker/email";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { activeOrgName, requirePlatformAdmin, requireTenant } from "@/lib/auth/web";
+import { activeOrgName, requirePlatformAdmin, requireTenant, switchOrganization } from "@/lib/auth/web";
 import type { ActionState } from "@/ui/ActionForm";
 import { setFlash } from "@/lib/flash";
 import { ForbiddenError } from "@/lib/authz/policy";
@@ -14,7 +14,7 @@ import { reprocessVersion, setSourceActive, uploadDocument } from "@/lib/domain/
 import { changeMemberRole, inviteMember, removeMember, revokeInvite } from "@/lib/domain/members";
 import { createInsurer, createProduct } from "@/lib/domain/catalog";
 import { dismissGap, resolveGap } from "@/lib/domain/gaps";
-import { reissueOwnerInvite, setBrokerageStatus, setLeadStatus } from "@/lib/domain/platform";
+import { enterBrokerage, reissueOwnerInvite, setBrokerageStatus, setLeadStatus } from "@/lib/domain/platform";
 
 /**
  * Mensagem segura para a tela: erros de regra de negócio (Error simples,
@@ -210,6 +210,23 @@ export async function reissueOwnerAction(_: ActionState, form: FormData): Promis
   } catch (e) {
     return { error: safeMessage(e) };
   }
+}
+
+/** Operador entra na corretora e cai direto na biblioteca dela. */
+export async function enterBrokerageAction(form: FormData): Promise<void> {
+  const actor = await requirePlatformAdmin();
+  const orgId = s(form, "corretora");
+  try {
+    await enterBrokerage(actor, orgId);
+  } catch (e) {
+    await setFlash("danger", safeMessage(e));
+    redirect(`/plataforma/corretoras/${orgId}`);
+  }
+  if (!(await switchOrganization(orgId))) {
+    await setFlash("danger", "Não foi possível abrir esta corretora agora. Confira se ela não está suspensa.");
+    redirect(`/plataforma/corretoras/${orgId}`);
+  }
+  redirect("/admin/biblioteca");
 }
 
 export async function refreshDeliveriesAction(): Promise<void> {

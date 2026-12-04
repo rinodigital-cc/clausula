@@ -3,11 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/auth/web";
 import { isUuid } from "@/lib/db/client";
-import { ACCESS_STATE_LABEL, accessState, brokerageEmailHistory, getBrokerage } from "@/lib/domain/platform";
-import { reissueOwnerAction } from "@/app/actions/admin";
+import { ACCESS_STATE_LABEL, accessState, brokerageEmailHistory, getBrokerage, listBrokerageDocuments } from "@/lib/domain/platform";
+import { DOC_TYPES } from "@/lib/domain/documents";
+import { enterBrokerageAction, reissueOwnerAction } from "@/app/actions/admin";
+import { FlashMessage } from "@/ui/flash";
 import { ActionForm } from "@/ui/ActionForm";
 import { SubmitButton } from "@/ui/client";
-import { EmptyState, PageHead, formatDateTime } from "@/ui/components";
+import { DocStatusBadge, EmptyState, PageHead, formatDate, formatDateTime } from "@/ui/components";
 
 export const metadata: Metadata = { title: "Corretora · Plataforma" };
 export const dynamic = "force-dynamic";
@@ -27,12 +29,13 @@ export default async function BrokerageDetail({ params }: { params: Promise<{ id
   const actor = await requirePlatformAdmin();
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const [b, history] = await Promise.all([getBrokerage(actor, id), brokerageEmailHistory(actor, id)]);
+  const [b, history, docs] = await Promise.all([getBrokerage(actor, id), brokerageEmailHistory(actor, id), listBrokerageDocuments(actor, id)]);
   if (!b) notFound();
   const state = accessState(b);
 
   return (
     <div className="stack-lg">
+      <FlashMessage />
       <PageHead title={b.name} lead={`Acesso do responsável: ${ACCESS_STATE_LABEL[state]}.`}>
         <Link className="btn btn-secondary" href="/plataforma">Voltar</Link>
       </PageHead>
@@ -53,6 +56,41 @@ export default async function BrokerageDetail({ params }: { params: Promise<{ id
             <div><SubmitButton className="btn btn-primary">Enviar novo convite</SubmitButton></div>
           </ActionForm>
         ) : null}
+      </section>
+      <section className="stack" aria-labelledby="pdfs-corretora">
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+          <div className="stack-sm">
+            <h2 id="pdfs-corretora" style={{ margin: 0, fontSize: "var(--text-lg)" }}>PDFs da corretora</h2>
+            <p className="meta" style={{ margin: 0 }}>Aqui aparece só o cadastro. Para abrir, enviar ou trocar um PDF, entre na corretora; a entrada fica registrada.</p>
+          </div>
+          {b.status !== "cancelled" ? (
+            <form action={enterBrokerageAction}>
+              <input type="hidden" name="corretora" value={b.id} />
+              <SubmitButton className="btn btn-primary" pendingLabel="Abrindo…">Entrar nesta corretora</SubmitButton>
+            </form>
+          ) : null}
+        </div>
+        {!docs.available ? (
+          <EmptyState title="Lista indisponível por enquanto" why="O banco ainda não recebeu a atualização que libera esta lista. Use “Entrar nesta corretora” para ver os PDFs." />
+        ) : !docs.rows.length ? (
+          <EmptyState title="Nenhum PDF enviado" why="Quando esta corretora enviar documentos, eles aparecem aqui." />
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <caption className="sr-only">PDFs da corretora {b.name}</caption>
+              <thead><tr><th scope="col">Documento</th><th scope="col">Seguradora</th><th scope="col">Situação</th><th scope="col">Vigência até</th><th scope="col">Atualizado</th></tr></thead>
+              <tbody>{docs.rows.map((d) => (
+                <tr key={d.id}>
+                  <td><b>{d.title}</b><div className="meta">{DOC_TYPES[d.docType] ?? d.docType}{d.versionNumber ? ` · versão ${d.versionNumber}` : ""}{d.pageCount ? ` · ${d.pageCount} pág.` : ""}{d.sourceStatus !== "active" ? " · inativo" : ""}</div></td>
+                  <td>{d.insurer ?? "—"}</td>
+                  <td>{d.versionStatus ? <DocStatusBadge status={d.versionStatus} /> : "—"}</td>
+                  <td>{d.validUntil ? formatDate(d.validUntil) : "—"}</td>
+                  <td className="meta">{formatDateTime(d.updatedAt)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
       </section>
       <section className="stack">
         <h2 style={{ margin: 0, fontSize: "var(--text-lg)" }}>Histórico de envios</h2>
