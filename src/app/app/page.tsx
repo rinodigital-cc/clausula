@@ -10,24 +10,15 @@ import { BRAND } from "@/ui/brand";
 
 export const metadata: Metadata = { title: "Consulta" };
 
-/** Títulos genéricos de cláusula que não rendem uma boa pergunta de exemplo. */
-const GENERIC = /^(objeto|objetivo|disposi|defini|gloss|introdu|pre[aâ]mbulo|geral|gerais|informa[cç]|condi[cç][oõ]es gerais|[ií]ndice|sum[aá]rio)/i;
-
-/** Perguntas de exemplo geradas dos TÍTULOS REAIS de cláusulas do acervo. */
+/** Perguntas conservadoras, vinculadas ao tipo de seção realmente indexada. */
 function suggestionsFrom(titles: { title: string; clause_title: string | null; section_kind: string }[]): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const t of titles) {
-    const c = (t.clause_title ?? "").trim().replace(/[.:;]+$/, "");
-    if (!c || c.length > 48 || c.length < 4 || GENERIC.test(c) || seen.has(c.toLowerCase())) continue;
-    seen.add(c.toLowerCase());
-    const x = c.toLowerCase();
-    if (t.section_kind === "exclusion") out.push(/exclu/.test(x) ? "Quais riscos ficam excluídos do seguro?" : `O que fica de fora em ${x}?`);
-    else if (t.section_kind === "waiting_period") out.push(`Qual é a regra de ${x}?`);
-    else out.push(`Como funciona a cobertura de ${x}?`);
-    if (out.length >= 3) break;
-  }
-  return out;
+  const questions: Record<string, string> = {
+    coverage: "Quais coberturas estão previstas nos documentos da corretora?",
+    exclusion: "Quais riscos estão excluídos segundo os documentos disponíveis?",
+    waiting_period: "Quais prazos de carência estão previstos nos documentos?",
+  };
+  const kinds = new Set(titles.map((t) => t.section_kind));
+  return Object.entries(questions).filter(([kind]) => kinds.has(kind)).map(([, question]) => question);
 }
 
 export default async function ConsultarPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
