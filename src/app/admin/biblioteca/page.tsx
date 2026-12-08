@@ -24,6 +24,28 @@ const FILTERS: [string, string][] = [
   ["expired", "Vencidos"],
 ];
 
+function MetadataEvidence({ warnings }: { warnings: unknown }) {
+  if (!warnings || typeof warnings !== "object" || !("metadata_evidence" in warnings)) return null;
+  const raw = warnings.metadata_evidence;
+  if (!Array.isArray(raw)) return null;
+  const evidence = raw.filter((item): item is { kind: string; page: number; excerpt: string } =>
+    !!item && typeof item.kind === "string" && typeof item.page === "number" && typeof item.excerpt === "string"
+  ).slice(0, 30);
+  if (!evidence.length) return null;
+  const labels: Record<string, string> = { seguradora: "Seguradora", produto: "Produto", susep: "Processo SUSEP", vigencia: "Vigência" };
+  return (
+    <details style={{ marginTop: 8 }}>
+      <summary className="meta">Evidências identificadas ({evidence.length})</summary>
+      <p className="meta">Sugestões não confirmadas. Confira no PDF antes de classificar.</p>
+      <ul className="stack-sm">
+        {evidence.map((item, index) => (
+          <li key={index} className="meta">{labels[item.kind] ?? item.kind}: {item.excerpt} · página {item.page}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export default async function AdminBiblioteca({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { session } = await requireTenant("source.write");
@@ -115,7 +137,7 @@ export default async function AdminBiblioteca({ searchParams }: { searchParams: 
                         {d.status === "failed" && d.errorMessage ? <span className="meta" style={{ color: "var(--danger)" }}>{d.errorMessage}</span> : null}
                       </div>
                     </td>
-                    <td>{[d.insurerName, d.productName].filter(Boolean).join(" · ") || "—"}</td>
+                    <td>{[d.insurerName, d.productName].filter(Boolean).join(" · ") || "Não classificado"}<MetadataEvidence warnings={d.warnings} /></td>
                     <td className="meta">{d.validUntil ? `até ${formatDate(d.validUntil)}` : "—"}</td>
                     <td className="meta">{d.citations30d}</td>
                     <td className="meta" style={{ whiteSpace: "nowrap" }}>{formatDateTime(d.updatedAt)}</td>
