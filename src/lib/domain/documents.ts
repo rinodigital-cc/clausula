@@ -369,3 +369,29 @@ export async function getPage(session: Session, versionId: string, page: number)
     };
   });
 }
+
+/** Classificação manual, sem substituir o arquivo ou alterar citações históricas. */
+export async function classifyDocument(session: Session, input: { sourceId: string; versionId: string; insurerId: string; productId?: string | null; validFrom?: string | null; validUntil?: string | null }): Promise<void> {
+  authorize(session, "source.write");
+  for (const id of [input.sourceId, input.versionId, input.insurerId, input.productId]) {
+    if (id && !isUuid(id)) throw new Error("Identificador inválido.");
+  }
+  if (!input.insurerId) throw new Error("Selecione uma seguradora.");
+  const from = parseDate(input.validFrom);
+  const until = parseDate(input.validUntil);
+  if (from && until && until < from) throw new Error("O fim da vigência é anterior ao início.");
+  await withTenant(session, async (tx) => {
+    const [source] = await tx`SELECT id FROM knowledge_sources WHERE id = ${input.sourceId} AND deleted_at IS NULL FOR UPDATE`;
+    if (!source) throw new Error("Documento não encontrado.");
+    const [version] = await tx`SELECT id FROM source_versions WHERE id = ${input.versionId} AND source_id = ${input.sourceId} AND is_current AND status IN ('ready','ready_with_warnings') FOR UPDATE`;
+    if (!version) throw new Error("A versão mudou ou ainda não está pronta. Recarregue a página.");
+    const [insurer] = await tx<{ name: string }[]>`SELECT name FROM insurers WHERE id = ${input.insurerId}`;
+    if (!insurer) throw new Error("Seguradora não encontrada.");
+    const productId = input.productId || null;
+    const [product] = productId ? await tx<{ name: string }[]>`SELECT name FROM products WHERE id = ${productId} AND insurer_id = ${input.insurerId}` : [];
+    if (productId && !product) throw new Error("O produto não pertence à seguradora selecionada.");
+    await tx`UPDATE knowledge_sources SET insurer_id = ${input.insurerId}, insurer = ${insurer.name}, product_id = ${productId}, product = ${product?.name ?? null} WHERE id = ${input.sourceId}`;
+    await tx`UPDATE source_versions SET valid_from = ${from}, valid_until = ${until} WHERE id = ${input.versionId}`;
+    await recordAudit(tx, { actorId: session.userId, action: "document.classified", entityType: "source_version", entityId: input.versionId, metadata: { insurerId: input.insurerId, productId, validFrom: from, validUntil: until } });
+  });
+}
