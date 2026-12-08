@@ -263,6 +263,39 @@ async function main() {
   const q2 = await ask(marina, { question: "Tem carência para roubo no residencial?", conversationId: q1.conversationId, insurerId: aurora.id });
   check("P30", "pergunta seguinte na mesma conversa cita a cláusula 8.1", q2.conversationId === q1.conversationId && q2.result.cited.some((c) => c.clause_path === "8.1"), q2.result.cited.map((c) => c.clause_path));
 
+  // ---- P30b–P30i: contexto de conversa (a pergunta anterior só entra quando a atual depende dela).
+  // Cada caso usa uma conversa nova de 2 perguntas, para a "anterior" ser inequívoca.
+  const BASE_A = "Quais são as exclusões da cobertura de danos elétricos no residencial da Aurora?";
+  const seguir = async (anterior: string, atual: string) => {
+    const a = await ask(marina, { question: anterior });
+    return ask(marina, { question: atual, conversationId: a.conversationId });
+  };
+  const clauses = (x: Awaited<ReturnType<typeof ask>>) => x.result.cited.map((c) => `${c.insurer_name ?? "?"}:${c.clause_path}`);
+  const qb = await seguir(BASE_A, "Outra dúvida: qual a franquia de danos elétricos?");
+  check("P30b", "mudança explícita de assunto: busca a pergunta atual (franquia, cláusula 10)", qb.result.cited.some((c) => c.clause_path === "10"), clauses(qb));
+  const qc = await seguir(BASE_A, "Qual o prazo de portabilidade da previdência privada?");
+  check("P30c", "pergunta completa sem resultado não herda trechos da anterior",
+    qc.result.confidence === "not_found" && qc.result.cited.length === 0, clauses(qc));
+  const qd = await seguir(BASE_A, "E se for terremoto?");
+  check("P30d", "continuação sobre assunto ausente: não reaproveita cláusulas da pergunta anterior",
+    qd.result.confidence === "not_found" && qd.result.cited.length === 0, clauses(qd));
+  const qe = await seguir(BASE_A, "E a franquia?");
+  check("P30e", "continuação dependente funciona (franquia de danos elétricos, cláusula 10)",
+    qe.result.cited.some((c) => c.clause_path === "10"), clauses(qe));
+  // Base curta: a pergunta longa (BASE_A) com "Atlântica" não acha nada nem sozinha — limite da busca lexical (AUD-008), não do contexto.
+  const qf = await seguir("Danos elétricos na Aurora têm exclusões?", "E na Atlântica?");
+  check("P30f", "troca de seguradora na continuação: só trechos da Atlântica",
+    qf.result.cited.length > 0 && qf.result.cited.every((c) => c.insurer_id === atlantica.id), clauses(qf));
+  const qg = await seguir("Danos elétricos por variação de tensão estão cobertos?", "E a franquia?");
+  check("P30g", "conversa com duas seguradoras: continuação só traz quem tem o assunto (franquia só na Aurora)",
+    qg.result.cited.some((c) => c.clause_path === "10") && qg.result.cited.every((c) => c.insurer_id === aurora.id), clauses(qg));
+  const qh = await seguir(BASE_A, "E o guincho atende quantos quilômetros?");
+  check("P30h", "pergunta iniciada por 'E' mas completa: busca sozinha (guincho, 3.1)",
+    qh.result.cited.some((c) => c.clause_path === "3.1") && !qh.result.cited.some((c) => c.clause_path === "9.4"), clauses(qh));
+  const qi = await seguir("Tem carência para roubo no residencial?", "E no automóvel?");
+  check("P30i", "troca de ramo na continuação: nenhum trecho do residencial",
+    qi.result.cited.every((c) => c.insurer_id !== aurora.id && c.insurer_id !== atlantica.id), clauses(qi));
+
   const q3 = await ask(marina, { question: "Qual o prazo de portabilidade da previdência privada?" });
   check("P31", "pergunta sem evidência: não encontrei, sem resposta inventada", q3.result.confidence === "not_found" && q3.result.claims.length === 0, q3.result);
 
