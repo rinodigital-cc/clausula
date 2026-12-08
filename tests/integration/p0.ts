@@ -25,7 +25,7 @@ import {
   removeMember,
 } from "@/lib/domain/members";
 import { createProduct, listCatalog } from "@/lib/domain/catalog";
-import { getPage, getVersionFile, listDocuments, uploadDocument, reprocessVersion } from "@/lib/domain/documents";
+import { getDocument, getPage, getVersionFile, listDocuments, uploadDocument, reprocessVersion } from "@/lib/domain/documents";
 import { ask, getConversation, giveFeedback, listConversations } from "@/lib/domain/consult";
 import { listGaps, resolveGap } from "@/lib/domain/gaps";
 import { requestPasswordReset, resetPassword } from "@/lib/domain/account";
@@ -457,6 +457,42 @@ async function main() {
   // Regressão: no modo literal, um termo em comum (“carência”) não basta para citar um trecho de outro assunto.
   const r01 = await ask(marina, { question: "Quanto tempo de carência para doença preexistente no vida em grupo?" });
   check("R10", "modo literal não cita trecho de outro assunto por um único termo em comum", r01.result.confidence === "not_found" && r01.result.cited.length === 0, r01.result.cited.map((c) => c.content.slice(0, 60)));
+
+  // ---------------------------------------------------------------- Q: recuperação de documento parado
+  // Simula o envio de 27/11: versão "Processando" com trabalho morto (função caiu sem atualizar a fila).
+  const srcUp1 = up1.sourceId;
+  await admin`UPDATE source_versions SET status = 'processing', stage = 'Extraindo texto' WHERE id = ${up1.versionId}`;
+  await admin`INSERT INTO ingestion_jobs (org_id, source_version_id, status, attempts, locked_at)
+              VALUES (${a.orgId}, ${up1.versionId}, 'running', 1, now() - interval '20 minutes')`;
+  const detalhe = await getDocument(ownerA, srcUp1);
+  check("Q01", "versão parada aparece como destravável na administração", detalhe?.versions.find((v) => v.id === up1.versionId)?.stuck === true);
+  await expectThrow("Q02", "corretora B não destrava versão da corretora A", () => reprocessVersion(ownerB, up1.versionId), /não pode ser reprocessada/);
+  await expectThrow("Q03", "corretor sem permissão não destrava", () => reprocessVersion(marina, up1.versionId), /permiss/i);
+  await reprocessVersion(ownerA, up1.versionId);
+  const jobsQ = await admin<{ status: string; last_error: string | null }[]>`SELECT status, last_error FROM ingestion_jobs WHERE source_version_id = ${up1.versionId} ORDER BY created_at`;
+  check("Q04", "trabalho morto vira 'failed' com motivo e entra UM trabalho novo",
+    jobsQ.filter((j) => j.status === "queued").length === 1 && jobsQ.some((j) => j.status === "failed" && /substitu/.test(j.last_error ?? "")), jobsQ);
+  await expectThrow("Q05", "segundo clique logo em seguida não duplica (trabalho vivo)", () => reprocessVersion(ownerA, up1.versionId), /sendo processado/);
+  const outQ = await drainWorker();
+  const [vq] = await admin<{ status: string; chunks: number }[]>`SELECT status, (SELECT count(*)::int FROM chunks WHERE source_version_id = v.id) AS chunks FROM source_versions v WHERE id = ${up1.versionId}`;
+  check("Q06", "versão recuperada fica pronta, com trechos, sem processar duas vezes", vq?.status === "ready" && (vq?.chunks ?? 0) > 0 && outQ.filter((o) => o.versionId === up1.versionId).length === 1, { vq, outQ });
+  // Trabalho vivo (reservado agora) não pode ser atropelado.
+  await admin`UPDATE source_versions SET status = 'processing' WHERE id = ${up1.versionId}`;
+  await admin`INSERT INTO ingestion_jobs (org_id, source_version_id, status, attempts, locked_at) VALUES (${a.orgId}, ${up1.versionId}, 'running', 1, now())`;
+  await expectThrow("Q07", "processamento em andamento não é interrompido", () => reprocessVersion(ownerA, up1.versionId), /sendo processado/);
+  await admin`UPDATE ingestion_jobs SET status = 'done' WHERE source_version_id = ${up1.versionId} AND status = 'running'`;
+  await admin`UPDATE source_versions SET status = 'ready' WHERE id = ${up1.versionId}`;
+  // Versão "Na fila" sem nenhum trabalho (registro perdido) também é recuperável.
+  await admin`UPDATE source_versions SET status = 'queued' WHERE id = ${up1.versionId}`;
+  await admin`DELETE FROM ingestion_jobs WHERE source_version_id = ${up1.versionId}`;
+  await reprocessVersion(ownerA, up1.versionId);
+  await drainWorker();
+  const [vq2] = await admin<{ status: string }[]>`SELECT status FROM source_versions WHERE id = ${up1.versionId}`;
+  check("Q08", "versão 'Na fila' sem trabalho é recolocada e processada", vq2?.status === "ready", vq2);
+  const [aud] = await admin<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_logs WHERE entity_id = ${up1.versionId} AND action = 'document.reprocessed' AND metadata->>'recovered' = 'true'`;
+  check("Q09", "cada recuperação fica na auditoria", (aud?.n ?? 0) === 2, aud);
+  const [auType] = await admin<{ t: string }[]>`SELECT jsonb_typeof(metadata) AS t FROM audit_logs WHERE entity_id = ${up1.versionId} AND action = 'document.reprocessed' LIMIT 1`;
+  check("J02", "metadados da auditoria gravados como objeto JSON, não como texto", auType?.t === "object", auType);
 
   // ---------------------------------------------------------------- resumo
   console.log(`\n${pass} de ${pass + fail} casos PASSARAM`);
