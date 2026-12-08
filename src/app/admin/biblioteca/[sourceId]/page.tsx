@@ -104,6 +104,7 @@ export default async function AdminDocumento({ params }: { params: Promise<{ sou
                   <td>
                     <DocStatusBadge status={v.status} stage={v.stage} />
                     {v.status === "failed" && v.errorMessage ? <div className="meta" style={{ color: "var(--danger)", marginTop: 4 }}>{v.errorMessage}</div> : null}
+                    {v.stuck ? <div className="meta" style={{ marginTop: 4 }}>Parado há mais de 15 minutos. Use “Processar de novo” para recolocar na fila.</div> : null}
                   </td>
                   <td className="meta">{v.fileName ?? (isNote ? "Escrito na plataforma" : "—")}<br />{size(v.fileSize)}</td>
                   <td className="meta">{v.pageCount ?? "—"} · {v.chunkCount}</td>
@@ -116,7 +117,7 @@ export default async function AdminDocumento({ params }: { params: Promise<{ sou
                           PDF <IconExternal size={14} />
                         </a>
                       ) : null}
-                      {["failed", "ready", "ready_with_warnings"].includes(v.status) && v.fileName ? (
+                      {(["failed", "ready", "ready_with_warnings"].includes(v.status) || v.stuck) && v.fileName ? (
                         <form action={reprocessAction}>
                           <input type="hidden" name="documento" value={source.id} />
                           <input type="hidden" name="versao" value={v.id} />
