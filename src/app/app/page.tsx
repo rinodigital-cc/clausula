@@ -7,19 +7,9 @@ import { AskForm } from "@/app/app/AskForm";
 import { Alert, ConfidenceBadge, EmptyState, formatDateTime } from "@/ui/components";
 import { IconBook } from "@/ui/icons";
 import { BRAND } from "@/ui/brand";
+import { buildSuggestions } from "@/lib/domain/suggestions";
 
 export const metadata: Metadata = { title: "Consulta" };
-
-/** Perguntas conservadoras, vinculadas ao tipo de seção realmente indexada. */
-function suggestionsFrom(titles: { title: string; clause_title: string | null; section_kind: string }[]): string[] {
-  const questions: Record<string, string> = {
-    coverage: "Quais coberturas estão previstas nos documentos da corretora?",
-    exclusion: "Quais riscos estão excluídos segundo os documentos disponíveis?",
-    waiting_period: "Quais prazos de carência estão previstos nos documentos?",
-  };
-  const kinds = new Set(titles.map((t) => t.section_kind));
-  return Object.entries(questions).filter(([kind]) => kinds.has(kind)).map(([, question]) => question);
-}
 
 export default async function ConsultarPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -52,7 +42,7 @@ export default async function ConsultarPage({ searchParams }: { searchParams: Pr
         />
       ) : (
         <div className="stack rise rise-2" style={{ gap: "var(--s-4)" }}>
-          <AskForm insurers={overview.insurers} suggestions={suggestionsFrom(overview.titles)} autoFocus />
+          <AskForm insurers={overview.insurers} suggestions={buildSuggestions(overview.titles)} autoFocus />
           <p className="row muted" style={{ fontSize: "var(--text-sm)", gap: 8, paddingLeft: 4 }}>
             <IconBook size={16} />
             {overview.docs} {overview.docs === 1 ? "documento" : "documentos"} de {overview.insurerCount}{" "}

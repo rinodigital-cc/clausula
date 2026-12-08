@@ -26,7 +26,8 @@ import {
 } from "@/lib/domain/members";
 import { createProduct, listCatalog } from "@/lib/domain/catalog";
 import { getDocument, getPage, getVersionFile, listDocuments, uploadDocument, reprocessVersion } from "@/lib/domain/documents";
-import { ask, getConversation, giveFeedback, listConversations } from "@/lib/domain/consult";
+import { ask, getConversation, giveFeedback, knowledgeOverview, listConversations } from "@/lib/domain/consult";
+import { buildSuggestions } from "@/lib/domain/suggestions";
 import { listGaps, resolveGap } from "@/lib/domain/gaps";
 import { requestPasswordReset, resetPassword } from "@/lib/domain/account";
 import { submitLead } from "@/lib/domain/leads";
@@ -458,6 +459,19 @@ async function main() {
   const r01 = await ask(marina, { question: "Quanto tempo de carência para doença preexistente no vida em grupo?" });
   check("R10", "modo literal não cita trecho de outro assunto por um único termo em comum", r01.result.confidence === "not_found" && r01.result.cited.length === 0, r01.result.cited.map((c) => c.content.slice(0, 60)));
 
+  // Sugestões da página inicial: derivadas do acervo da própria corretora e respondíveis.
+  const overviewA = await knowledgeOverview(marina);
+  const sugestoes = buildSuggestions(overviewA.titles);
+  const derivadas = sugestoes.filter((q) => !/nos documentos (da corretora|dispon[ií]veis)\?$/.test(q));
+  check("S11", "sugestões iniciais têm ao menos uma pergunta derivada do documento, sem frase quebrada",
+    derivadas.length >= 1 && sugestoes.every((q) => q.length <= 120 && !/\(s\)|\b(de|para) (o|a|esta)\b.*\?$/i.test(q)), sugestoes);
+  const respostas = [] as { q: string; conf: string; fontes: string[] }[];
+  for (const q of derivadas) {
+    const r = await ask(marina, { question: q });
+    respostas.push({ q, conf: r.result.confidence, fontes: r.result.cited.map((c) => c.source_title) });
+  }
+  check("S12", "cada sugestão derivada encontra fonte na própria corretora (nunca \"não encontrei\")",
+    respostas.length > 0 && respostas.every((r) => r.conf !== "not_found" && r.fontes.length > 0 && !r.fontes.some((t) => /zirc[oô]nio|corretora b/i.test(t))), respostas.filter((r) => r.conf === "not_found" || r.fontes.length === 0).map((r) => r.q).concat([`total ${respostas.length}`]));
   // ---------------------------------------------------------------- Q: recuperação de documento parado
   // Simula o envio de 27/11: versão "Processando" com trabalho morto (função caiu sem atualizar a fila).
   const srcUp1 = up1.sourceId;
