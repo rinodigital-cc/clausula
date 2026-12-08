@@ -84,10 +84,17 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
       await tx`DELETE FROM chunks WHERE source_version_id = ${versionId}`;
       await tx`DELETE FROM document_pages WHERE source_version_id = ${versionId}`;
 
-      for (let i = 0; i < pages.length; i++) {
+      // Lotes limitados reduzem viagens ao banco sem alterar a atomicidade.
+      const batchSize = 50;
+      for (let i = 0; i < pages.length; i += batchSize) {
+        const batch = pages.slice(i, i + batchSize).map((content, offset) => ({
+          page_number: i + offset + 1, content: content ?? "",
+        }));
         await tx`
           INSERT INTO document_pages (org_id, source_version_id, page_number, content)
-          VALUES (${orgId}, ${versionId}, ${i + 1}, ${pages[i] ?? ""})
+          SELECT ${orgId}::uuid, ${versionId}::uuid, p.page_number, p.content
+          FROM jsonb_to_recordset(${JSON.stringify(batch)}::text::jsonb)
+            AS p(page_number integer, content text)
         `;
       }
       let ordinal = 0;
