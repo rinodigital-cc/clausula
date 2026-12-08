@@ -1,0 +1,33 @@
+{
+ "init_ms": 255,
+ "pages": [
+  {
+   "f": "scan-pg-05.jpg",
+   "ms": 4585,
+   "conf": 92
+  },
+  {
+   "f": "scan-pg-06.jpg",
+   "ms": 3586,
+   "conf": 92
+  },
+  {
+   "f": "scan-pg-07.jpg",
+   "ms": 4698,
+   "conf": 93
+  },
+  {
+   "f": "scan-pg-08.jpg",
+   "ms": 3984,
+   "conf": 93
+  },
+  {
+   "f": "scan-pg-09.jpg",
+   "ms": 4000,
+   "conf": 93
+  }
+ ],
+ "precisao_palavras": 0.978,
+ "cobertura_vocab": 1,
+ "rss_mb": 165
+}
