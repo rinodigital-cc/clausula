@@ -46,7 +46,9 @@ const STOPWORDS = new Set(
     "seguro seguros segurado segurada apolice apólice cliente clientes produto produtos cobre cobrem " +
     "cobertura coberturas coberto coberta cobertos cobertas " +
     // Palavras de pedido, que não dizem o assunto ("quero saber sobre alagamento").
-    "quero queria gostaria saber sabe entender explicar explica explique informacao informacoes duvida duvidas ajuda ajudar"
+    "quero queria gostaria saber sabe entender explicar explica explique informacao informacoes duvida duvidas ajuda ajudar " +
+    // Moldura das sugestões da página inicial ("O que está previsto para…", "O que a cobertura de X garante?").
+    "previsto prevista previstos previstas preve garante garantem"
   ).split(/\s+/),
 );
 
