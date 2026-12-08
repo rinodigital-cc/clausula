@@ -72,6 +72,21 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
       );
     }
 
+    // Evidências candidatas, não metadados confirmados. Nunca inferir vigência de uma data solta.
+    const metadataEvidence: { kind: string; page: number; excerpt: string }[] = [];
+    const patterns = [
+      { kind: "susep", re: /(?:processo\s+(?:administrativo\s+)?susep|susep\s*(?:n[º°o.]\s*)?)\s*[:–-]?\s*\d{5}[.\s]?\d{6}\s*\/\s*\d{4}\s*-\s*\d{2}/gi },
+      { kind: "vigencia", re: /(?:in[ií]cio\s+(?:da|de)\s+vig[eê]ncia|vig[eê]ncia\s+a\s+partir\s+de)\s*[:–-]?\s*\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}/gi },
+    ];
+    for (let page = 0; page < pages.length && metadataEvidence.length < 20; page++) {
+      for (const { kind, re } of patterns) {
+        for (const match of (pages[page] ?? "").matchAll(re)) {
+          if (metadataEvidence.length >= 20) break;
+          metadataEvidence.push({ kind, page: page + 1, excerpt: match[0].slice(0, 240) });
+        }
+      }
+    }
+
     await setStage(sql, orgId, versionId, `Organizando por cláusula (${pageCount} páginas)`);
     const trechos = dividirDocumento(limparCabecalhos(pages));
     const suspicious = trechos.filter((t) => t.suspicious).length;
@@ -114,6 +129,7 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
           ? { pages_without_text: pagesWithoutText, suspicious_chunks: suspicious }
           : null;
       const status = warnings ? "ready_with_warnings" : "ready";
+      const warningSummary = warnings || metadataEvidence.length ? { ...warnings, metadata_evidence: metadataEvidence } : null;
 
       // Nova versão de um documento existente: a anterior só sai de cena AGORA, pronta a nova.
       if (!meta.is_current) {
@@ -125,7 +141,7 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
       await tx`
         UPDATE source_versions SET status = ${status}, stage = ${status === "ready" ? "Pronto" : "Pronto com ressalvas"},
                is_current = true, page_count = ${pageCount}, chunk_count = ${ordinal}, processed_at = now(),
-               error_message = NULL, warning_summary = ${warnings ? JSON.stringify(warnings) : null}::text::jsonb
+               error_message = NULL, warning_summary = ${warningSummary ? JSON.stringify(warningSummary) : null}::text::jsonb
         WHERE id = ${versionId}
       `;
       await tx`UPDATE ingestion_jobs SET status = 'done', last_error = NULL WHERE id = ${jobId}`;
