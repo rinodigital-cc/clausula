@@ -49,6 +49,86 @@ function AskButton({ compact }: { compact?: boolean }) {
   );
 }
 
+type VoiceRecognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+};
+type VoiceWindow = Window & {
+  SpeechRecognition?: new () => VoiceRecognition;
+  webkitSpeechRecognition?: new () => VoiceRecognition;
+};
+
+function VoiceButton({ onText }: { onText: (text: string) => void }) {
+  const { pending } = useFormStatus();
+  const recognition = useRef<VoiceRecognition | null>(null);
+  const [listening, setListening] = useState(false);
+  const [notice, setNotice] = useState("");
+  useEffect(() => () => {
+    const r = recognition.current;
+    if (r) {
+      r.onresult = r.onerror = r.onend = null;
+      r.abort();
+    }
+  }, []);
+  function toggle() {
+    if (recognition.current) {
+      recognition.current.stop();
+      return;
+    }
+    const w = window as VoiceWindow;
+    const Recognition = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Recognition) {
+      setNotice("Seu navegador não oferece ditado por voz. Digite sua pergunta normalmente.");
+      return;
+    }
+    const r = new Recognition();
+    r.lang = "pt-BR";
+    r.continuous = false;
+    r.interimResults = false;
+    r.onresult = (event) => {
+      const text = Array.from(event.results).map((result) => result[0]?.transcript ?? "").join(" ").trim();
+      if (text) {
+        onText(text);
+        setNotice("Revise a transcrição antes de enviar.");
+      }
+    };
+    r.onerror = () => setNotice("Não foi possível reconhecer a voz. Confira a permissão do microfone ou digite.");
+    r.onend = () => {
+      recognition.current = null;
+      setListening(false);
+    };
+    recognition.current = r;
+    try {
+      r.start();
+      setListening(true);
+      setNotice("Ouvindo… O reconhecimento pode usar o serviço de voz do navegador.");
+    } catch {
+      recognition.current = null;
+      setListening(false);
+      setNotice("Não foi possível iniciar o microfone.");
+    }
+  }
+  return (
+    <span style={{ position: "relative", flexShrink: 0 }}>
+      <button type="button" className="btn btn-icon" disabled={pending} aria-pressed={listening}
+        aria-label={listening ? "Parar ditado" : "Ditar pergunta"} title={listening ? "Parar ditado" : "Ditar pergunta (serviço de voz do navegador)"}
+        onClick={toggle}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {listening ? <rect x="7" y="7" width="10" height="10" rx="2" /> : <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6" /></>}
+        </svg>
+      </button>
+      {notice ? <span role="status" style={{ position: "absolute", top: "100%", right: 0, zIndex: 2, width: 220, padding: 8, background: "var(--surface, Canvas)", color: "var(--text, CanvasText)", border: "1px solid currentColor", borderRadius: 6, fontSize: 12 }}>{notice}</span> : null}
+    </span>
+  );
+}
+
 export function AskForm({
   conversationId,
   insurers,
@@ -113,6 +193,7 @@ export function AskForm({
             </select>
           </>
         ) : null}
+        <VoiceButton onText={(text) => setQ((previous) => (previous.trim() ? previous.trim() + " " + text : text).slice(0, 1000))} />
         <AskButton compact={compact} />
       </div>
       <PendingSteps />
