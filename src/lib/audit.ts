@@ -16,6 +16,7 @@ export type AuditAction =
   | "session.revoked"
   | "catalog.insurer_created"
   | "catalog.product_created"
+  | "document.classified"
   | "document.uploaded"
   | "document.reprocessed"
   | "document.deactivated"
