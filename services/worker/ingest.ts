@@ -87,6 +87,23 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
       }
     }
 
+    // Compare only names visible under the current tenant's worker context.
+    const catalog = await inTenant(sql, orgId, async (tx) => ({
+      insurers: await tx<{ name: string }[]>`SELECT name FROM insurers`,
+      products: await tx<{ name: string }[]>`SELECT name FROM products`,
+    }));
+    const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const opening = pages.slice(0, 5).map(normalize);
+    for (const [kind, entries] of [["seguradora", catalog.insurers], ["produto", catalog.products]] as const) {
+      for (const entry of entries) {
+        if (metadataEvidence.length >= 30) break;
+        const name = normalize(entry.name);
+        if (name.length < 5) continue;
+        const page = opening.findIndex((text) => (" " + text + " ").includes(" " + name + " "));
+        if (page >= 0) metadataEvidence.push({ kind, page: page + 1, excerpt: entry.name.slice(0, 240) });
+      }
+    }
+
     await setStage(sql, orgId, versionId, `Organizando por cláusula (${pageCount} páginas)`);
     const trechos = dividirDocumento(limparCabecalhos(pages));
     const suspicious = trechos.filter((t) => t.suspicious).length;
