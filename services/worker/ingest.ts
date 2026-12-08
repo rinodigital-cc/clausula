@@ -75,6 +75,9 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
     await setStage(sql, orgId, versionId, `Organizando por cláusula (${pageCount} páginas)`);
     const trechos = dividirDocumento(limparCabecalhos(pages));
     const suspicious = trechos.filter((t) => t.suspicious).length;
+    if (trechos.length === 0) {
+      throw new ExtractionError("sem trechos indexáveis", "O texto foi extraído, mas não foi possível identificar trechos para consulta. Revise o PDF antes de reprocessar.");
+    }
 
     await inTenant(sql, orgId, async (tx) => {
       // Reprocessamento: apaga o que a própria versão tinha (worker tem DELETE desde a 0010).
