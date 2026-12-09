@@ -65,6 +65,16 @@ type VoiceWindow = Window & {
   webkitSpeechRecognition?: new () => VoiceRecognition;
 };
 
+/** Motivo do erro do ditado em linguagem simples (códigos da Web Speech API). */
+const VOICE_ERRORS: Record<string, string> = {
+  "not-allowed": "O microfone está bloqueado para este site. Clique no cadeado ao lado do endereço, permita o microfone e tente de novo.",
+  "service-not-allowed": "O microfone está bloqueado para este site. Clique no cadeado ao lado do endereço, permita o microfone e tente de novo.",
+  "audio-capture": "Nenhum microfone foi encontrado. Confira se ele está ligado e escolhido no computador.",
+  "no-speech": "Não ouvi nada. Clique no microfone e fale logo em seguida.",
+  "network": "O ditado precisa de internet e não conseguiu conectar. Tente de novo ou digite.",
+  "aborted": "Ditado interrompido.",
+};
+
 function VoiceButton({ onText }: { onText: (text: string) => void }) {
   const { pending } = useFormStatus();
   const recognition = useRef<VoiceRecognition | null>(null);
@@ -99,7 +109,7 @@ function VoiceButton({ onText }: { onText: (text: string) => void }) {
         setNotice("Revise a transcrição antes de enviar.");
       }
     };
-    r.onerror = () => setNotice("Não foi possível reconhecer a voz. Confira a permissão do microfone ou digite.");
+    r.onerror = (event) => setNotice(VOICE_ERRORS[event.error] ?? "Não foi possível reconhecer a voz agora. Tente de novo ou digite.");
     r.onend = () => {
       recognition.current = null;
       setListening(false);

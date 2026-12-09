@@ -290,3 +290,10 @@ test("operador vê os PDFs de cada corretora e entra na biblioteca dela", async 
   await expect(page.getByTestId("org-scope")).toContainText("Corretora Aurora (SIMULAÇÃO)");
   await expect(page.getByRole("link", { name: "Residencial Aurora (SIMULAÇÃO)" })).toBeVisible();
 });
+
+test("site permite o microfone para o ditado (só no próprio site)", async ({ request }) => {
+  const res = await request.get("/entrar");
+  const policy = res.headers()["permissions-policy"] ?? "";
+  expect(policy).toContain("microphone=(self)");
+  expect(policy).toContain("camera=()");
+});
