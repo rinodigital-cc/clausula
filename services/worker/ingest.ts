@@ -72,19 +72,61 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
       );
     }
 
+    // Evidências candidatas, não metadados confirmados. Nunca inferir vigência de uma data solta.
+    const metadataEvidence: { kind: string; page: number; excerpt: string }[] = [];
+    const patterns = [
+      { kind: "susep", re: /(?:processo\s+(?:administrativo\s+)?susep|susep\s*(?:n[º°o.]\s*)?)\s*[:–-]?\s*\d{5}[.\s]?\d{6}\s*\/\s*\d{4}\s*-\s*\d{2}/gi },
+      { kind: "vigencia", re: /(?:in[ií]cio\s+(?:da|de)\s+vig[eê]ncia|vig[eê]ncia\s+a\s+partir\s+de)\s*[:–-]?\s*\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}/gi },
+    ];
+    for (let page = 0; page < pages.length && metadataEvidence.length < 20; page++) {
+      for (const { kind, re } of patterns) {
+        for (const match of (pages[page] ?? "").matchAll(re)) {
+          if (metadataEvidence.length >= 20) break;
+          metadataEvidence.push({ kind, page: page + 1, excerpt: match[0].slice(0, 240) });
+        }
+      }
+    }
+
+    // Compare only names visible under the current tenant's worker context.
+    const catalog = await inTenant(sql, orgId, async (tx) => ({
+      insurers: await tx<{ name: string }[]>`SELECT name FROM insurers`,
+      products: await tx<{ name: string }[]>`SELECT name FROM products`,
+    }));
+    const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const opening = pages.slice(0, 5).map(normalize);
+    for (const [kind, entries] of [["seguradora", catalog.insurers], ["produto", catalog.products]] as const) {
+      for (const entry of entries) {
+        if (metadataEvidence.length >= 30) break;
+        const name = normalize(entry.name);
+        if (name.length < 5) continue;
+        const page = opening.findIndex((text) => (" " + text + " ").includes(" " + name + " "));
+        if (page >= 0) metadataEvidence.push({ kind, page: page + 1, excerpt: entry.name.slice(0, 240) });
+      }
+    }
+
     await setStage(sql, orgId, versionId, `Organizando por cláusula (${pageCount} páginas)`);
     const trechos = dividirDocumento(limparCabecalhos(pages));
     const suspicious = trechos.filter((t) => t.suspicious).length;
+    if (trechos.length === 0) {
+      throw new ExtractionError("sem trechos indexáveis", "O texto foi extraído, mas não foi possível identificar trechos para consulta. Revise o PDF antes de reprocessar.");
+    }
 
     await inTenant(sql, orgId, async (tx) => {
       // Reprocessamento: apaga o que a própria versão tinha (worker tem DELETE desde a 0010).
       await tx`DELETE FROM chunks WHERE source_version_id = ${versionId}`;
       await tx`DELETE FROM document_pages WHERE source_version_id = ${versionId}`;
 
-      for (let i = 0; i < pages.length; i++) {
+      // Lotes limitados reduzem viagens ao banco sem alterar a atomicidade.
+      const batchSize = 50;
+      for (let i = 0; i < pages.length; i += batchSize) {
+        const batch = pages.slice(i, i + batchSize).map((content, offset) => ({
+          page_number: i + offset + 1, content: content ?? "",
+        }));
         await tx`
           INSERT INTO document_pages (org_id, source_version_id, page_number, content)
-          VALUES (${orgId}, ${versionId}, ${i + 1}, ${pages[i] ?? ""})
+          SELECT ${orgId}::uuid, ${versionId}::uuid, p.page_number, p.content
+          FROM jsonb_to_recordset(${JSON.stringify(batch)}::text::jsonb)
+            AS p(page_number integer, content text)
         `;
       }
       let ordinal = 0;
@@ -104,6 +146,7 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
           ? { pages_without_text: pagesWithoutText, suspicious_chunks: suspicious }
           : null;
       const status = warnings ? "ready_with_warnings" : "ready";
+      const warningSummary = warnings || metadataEvidence.length ? { ...warnings, metadata_evidence: metadataEvidence } : null;
 
       // Nova versão de um documento existente: a anterior só sai de cena AGORA, pronta a nova.
       if (!meta.is_current) {
@@ -115,7 +158,7 @@ export async function processOneJob(sqlInput: SqlInput): Promise<JobOutcome | nu
       await tx`
         UPDATE source_versions SET status = ${status}, stage = ${status === "ready" ? "Pronto" : "Pronto com ressalvas"},
                is_current = true, page_count = ${pageCount}, chunk_count = ${ordinal}, processed_at = now(),
-               error_message = NULL, warning_summary = ${warnings ? JSON.stringify(warnings) : null}::text::jsonb
+               error_message = NULL, warning_summary = ${warningSummary ? JSON.stringify(warningSummary) : null}::text::jsonb
         WHERE id = ${versionId}
       `;
       await tx`UPDATE ingestion_jobs SET status = 'done', last_error = NULL WHERE id = ${jobId}`;

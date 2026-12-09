@@ -10,7 +10,7 @@ import { activeOrgName, requirePlatformAdmin, requireTenant, switchOrganization 
 import type { ActionState } from "@/ui/ActionForm";
 import { setFlash } from "@/lib/flash";
 import { ForbiddenError } from "@/lib/authz/policy";
-import { reprocessVersion, setSourceActive, uploadDocument } from "@/lib/domain/documents";
+import { classifyDocument, reprocessVersion, setSourceActive, uploadDocument } from "@/lib/domain/documents";
 import { changeMemberRole, inviteMember, removeMember, revokeInvite } from "@/lib/domain/members";
 import { createInsurer, createProduct } from "@/lib/domain/catalog";
 import { dismissGap, resolveGap } from "@/lib/domain/gaps";
@@ -241,4 +241,19 @@ export async function refreshDeliveriesAction(): Promise<void> {
 export async function retryProcessingAction(): Promise<void> {
   await requirePlatformAdmin();
   await step("/plataforma", "Fila acionada. Acompanhe a situação dos documentos.", () => notifyProcessor(true));
+}
+
+export async function classifyDocumentAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { session } = await requireTenant("source.write");
+  if (s(form, "corretora") !== session.orgId) return { error: "A corretora ativa mudou. Recarregue a página." };
+  try {
+    await classifyDocument(session, {
+      sourceId: s(form, "documento"), versionId: s(form, "versao"),
+      insurerId: s(form, "seguradora"), productId: s(form, "produto") || null,
+      validFrom: s(form, "vigencia_inicio") || null, validUntil: s(form, "vigencia_fim") || null,
+    });
+  } catch (e) { return { error: safeMessage(e) }; }
+  revalidatePath("/admin/biblioteca");
+  revalidatePath("/app");
+  return { ok: "Classificação atualizada.", at: Date.now() };
 }

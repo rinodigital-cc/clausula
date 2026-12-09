@@ -16,6 +16,7 @@ export type AuditAction =
   | "session.revoked"
   | "catalog.insurer_created"
   | "catalog.product_created"
+  | "document.classified"
   | "document.uploaded"
   | "document.reprocessed"
   | "document.deactivated"
@@ -44,7 +45,7 @@ export async function recordAudit(tx: TenantSql, entry: AuditEntry): Promise<voi
       ${entry.action},
       ${entry.entityType},
       ${entry.entityId ?? null},
-      ${JSON.stringify(entry.metadata ?? {})}::jsonb
+      ${JSON.stringify(entry.metadata ?? {})}::text::jsonb
     )
   `;
 }

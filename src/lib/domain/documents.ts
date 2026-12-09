@@ -229,6 +229,8 @@ export type VersionRow = {
   createdAt: Date;
   processedAt: Date | null;
   warnings: { pages_without_text?: number[]; suspicious_chunks?: number } | null;
+  /** Na fila ou processando, mas sem trabalho vivo há mais de 15 min: pode ser destravada. */
+  stuck: boolean;
 };
 
 export async function getDocument(session: Session, sourceId: string) {
@@ -248,11 +250,16 @@ export async function getDocument(session: Session, sourceId: string) {
     `;
     if (!source) return null;
     const versions = await tx<VersionRow[]>`
-      SELECT id, version_number AS "versionNumber", status, stage, error_message AS "errorMessage",
-             is_current AS "isCurrent", file_name AS "fileName", file_size AS "fileSize", page_count AS "pageCount",
-             chunk_count AS "chunkCount", valid_from::text AS "validFrom", valid_until::text AS "validUntil",
-             created_at AS "createdAt", processed_at AS "processedAt", warning_summary AS warnings
-      FROM source_versions WHERE source_id = ${sourceId} ORDER BY version_number DESC
+      SELECT v.id, v.version_number AS "versionNumber", v.status, v.stage, v.error_message AS "errorMessage",
+             v.is_current AS "isCurrent", v.file_name AS "fileName", v.file_size AS "fileSize", v.page_count AS "pageCount",
+             v.chunk_count AS "chunkCount", v.valid_from::text AS "validFrom", v.valid_until::text AS "validUntil",
+             v.created_at AS "createdAt", v.processed_at AS "processedAt", v.warning_summary AS warnings,
+             (v.status IN ('queued','processing') AND v.file_key IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM ingestion_jobs j WHERE j.source_version_id = v.id AND (
+                  (j.status = 'queued' AND j.run_after > now() - make_interval(mins => ${STUCK_MINUTES}))
+                  OR (j.status = 'running' AND j.locked_at > now() - make_interval(mins => ${STUCK_MINUTES}))))
+             ) AS stuck
+      FROM source_versions v WHERE v.source_id = ${sourceId} ORDER BY v.version_number DESC
     `;
     const clauses = await tx<{ clausePath: string | null; clauseTitle: string | null; sectionKind: string; page: number | null }[]>`
       SELECT DISTINCT ON (c.clause_path) c.clause_path AS "clausePath", c.clause_title AS "clauseTitle",
@@ -266,16 +273,55 @@ export async function getDocument(session: Session, sourceId: string) {
   });
 }
 
+/** Minutos sem sinal de vida do trabalho para considerar uma versão parada. */
+export const STUCK_MINUTES = 15;
+
+/**
+ * Processar de novo. Vale para versão pronta ou com falha e, desde 08/12, para
+ * versão PARADA ("Na fila"/"Processando" sem trabalho vivo há 15 min — caso
+ * dos envios de 27/11, quando o pdf.js não ia no pacote da Vercel).
+ *
+ * Segurança da recuperação:
+ * - os trabalhos da versão são travados (FOR UPDATE) antes da decisão; o worker
+ *   reserva com SKIP LOCKED, então não há disputa com um processamento real;
+ * - trabalho com sinal de vida recente bloqueia a recuperação (nada é
+ *   interrompido nem duplicado);
+ * - trabalhos antigos ficam como 'failed' com o motivo, e entra UM trabalho novo;
+ * - a RLS limita tudo à corretora da sessão.
+ */
 export async function reprocessVersion(session: Session, versionId: string): Promise<void> {
   authorize(session, "source.write");
+  if (!isUuid(versionId)) throw new Error("Identificador inválido.");
   await withTenant(session, async (tx) => {
-    const r = await tx`
-      UPDATE source_versions SET status = 'queued', stage = 'Na fila', error_message = NULL
-      WHERE id = ${versionId} AND status IN ('failed','ready','ready_with_warnings') AND file_key IS NOT NULL
+    const [v] = await tx<{ status: string; file_key: string | null }[]>`
+      SELECT status, file_key FROM source_versions WHERE id = ${versionId} FOR UPDATE
     `;
-    if (r.count === 0) throw new Error("Esta versão não pode ser reprocessada agora.");
+    if (!v || !v.file_key) throw new Error("Esta versão não pode ser reprocessada agora.");
+    const jobs = await tx<{ id: string; status: string; alive: boolean }[]>`
+      SELECT id, status,
+             ((status = 'queued' AND run_after > now() - make_interval(mins => ${STUCK_MINUTES}))
+              OR (status = 'running' AND locked_at > now() - make_interval(mins => ${STUCK_MINUTES}))) AS alive
+      FROM ingestion_jobs WHERE source_version_id = ${versionId} FOR UPDATE
+    `;
+    const finished = ["failed", "ready", "ready_with_warnings"].includes(v.status);
+    const stuck = ["queued", "processing"].includes(v.status) && !jobs.some((j) => j.alive);
+    if (!finished && !stuck) {
+      throw new Error(jobs.some((j) => j.alive)
+        ? "Este documento ainda está sendo processado. Aguarde alguns minutos."
+        : "Esta versão não pode ser reprocessada agora.");
+    }
+    if (stuck) {
+      await tx`
+        UPDATE ingestion_jobs SET status = 'failed', last_error = 'substituído: versão parada recolocada na fila'
+        WHERE source_version_id = ${versionId} AND status IN ('queued','running')
+      `;
+    }
+    await tx`UPDATE source_versions SET status = 'queued', stage = 'Na fila', error_message = NULL WHERE id = ${versionId}`;
     await tx`INSERT INTO ingestion_jobs (org_id, source_version_id) VALUES ((SELECT current_org()), ${versionId})`;
-    await recordAudit(tx, { actorId: session.userId, action: "document.reprocessed", entityType: "source_version", entityId: versionId });
+    await recordAudit(tx, {
+      actorId: session.userId, action: "document.reprocessed", entityType: "source_version", entityId: versionId,
+      metadata: { from: v.status, recovered: stuck, superseded_jobs: jobs.filter((j) => j.status === "queued" || j.status === "running").length },
+    });
   });
 }
 
@@ -367,5 +413,31 @@ export async function getPage(session: Session, versionId: string, page: number)
       page: p,
       content: pg?.content ?? "",
     };
+  });
+}
+
+/** Classificação manual, sem substituir o arquivo ou alterar citações históricas. */
+export async function classifyDocument(session: Session, input: { sourceId: string; versionId: string; insurerId: string; productId?: string | null; validFrom?: string | null; validUntil?: string | null }): Promise<void> {
+  authorize(session, "source.write");
+  for (const id of [input.sourceId, input.versionId, input.insurerId, input.productId]) {
+    if (id && !isUuid(id)) throw new Error("Identificador inválido.");
+  }
+  if (!input.insurerId) throw new Error("Selecione uma seguradora.");
+  const from = parseDate(input.validFrom);
+  const until = parseDate(input.validUntil);
+  if (from && until && until < from) throw new Error("O fim da vigência é anterior ao início.");
+  await withTenant(session, async (tx) => {
+    const [source] = await tx`SELECT id FROM knowledge_sources WHERE id = ${input.sourceId} AND deleted_at IS NULL FOR UPDATE`;
+    if (!source) throw new Error("Documento não encontrado.");
+    const [version] = await tx`SELECT id FROM source_versions WHERE id = ${input.versionId} AND source_id = ${input.sourceId} AND is_current AND status IN ('ready','ready_with_warnings') FOR UPDATE`;
+    if (!version) throw new Error("A versão mudou ou ainda não está pronta. Recarregue a página.");
+    const [insurer] = await tx<{ name: string }[]>`SELECT name FROM insurers WHERE id = ${input.insurerId}`;
+    if (!insurer) throw new Error("Seguradora não encontrada.");
+    const productId = input.productId || null;
+    const [product] = productId ? await tx<{ name: string }[]>`SELECT name FROM products WHERE id = ${productId} AND insurer_id = ${input.insurerId}` : [];
+    if (productId && !product) throw new Error("O produto não pertence à seguradora selecionada.");
+    await tx`UPDATE knowledge_sources SET insurer_id = ${input.insurerId}, insurer = ${insurer.name}, product_id = ${productId}, product = ${product?.name ?? null} WHERE id = ${input.sourceId}`;
+    await tx`UPDATE source_versions SET valid_from = ${from}, valid_until = ${until} WHERE id = ${input.versionId}`;
+    await recordAudit(tx, { actorId: session.userId, action: "document.classified", entityType: "source_version", entityId: input.versionId, metadata: { insurerId: input.insurerId, productId, validFrom: from, validUntil: until } });
   });
 }

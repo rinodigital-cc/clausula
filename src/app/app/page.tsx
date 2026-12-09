@@ -7,28 +7,9 @@ import { AskForm } from "@/app/app/AskForm";
 import { Alert, ConfidenceBadge, EmptyState, formatDateTime } from "@/ui/components";
 import { IconBook } from "@/ui/icons";
 import { BRAND } from "@/ui/brand";
+import { buildSuggestions } from "@/lib/domain/suggestions";
 
 export const metadata: Metadata = { title: "Consulta" };
-
-/** Títulos genéricos de cláusula que não rendem uma boa pergunta de exemplo. */
-const GENERIC = /^(objeto|objetivo|disposi|defini|gloss|introdu|pre[aâ]mbulo|geral|gerais|informa[cç]|condi[cç][oõ]es gerais|[ií]ndice|sum[aá]rio)/i;
-
-/** Perguntas de exemplo geradas dos TÍTULOS REAIS de cláusulas do acervo. */
-function suggestionsFrom(titles: { title: string; clause_title: string | null; section_kind: string }[]): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const t of titles) {
-    const c = (t.clause_title ?? "").trim().replace(/[.:;]+$/, "");
-    if (!c || c.length > 48 || c.length < 4 || GENERIC.test(c) || seen.has(c.toLowerCase())) continue;
-    seen.add(c.toLowerCase());
-    const x = c.toLowerCase();
-    if (t.section_kind === "exclusion") out.push(/exclu/.test(x) ? "Quais riscos ficam excluídos do seguro?" : `O que fica de fora em ${x}?`);
-    else if (t.section_kind === "waiting_period") out.push(`Qual é a regra de ${x}?`);
-    else out.push(`Como funciona a cobertura de ${x}?`);
-    if (out.length >= 3) break;
-  }
-  return out;
-}
 
 export default async function ConsultarPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -61,7 +42,7 @@ export default async function ConsultarPage({ searchParams }: { searchParams: Pr
         />
       ) : (
         <div className="stack rise rise-2" style={{ gap: "var(--s-4)" }}>
-          <AskForm insurers={overview.insurers} suggestions={suggestionsFrom(overview.titles)} autoFocus />
+          <AskForm insurers={overview.insurers} suggestions={buildSuggestions(overview.titles)} autoFocus />
           <p className="row muted" style={{ fontSize: "var(--text-sm)", gap: 8, paddingLeft: 4 }}>
             <IconBook size={16} />
             {overview.docs} {overview.docs === 1 ? "documento" : "documentos"} de {overview.insurerCount}{" "}

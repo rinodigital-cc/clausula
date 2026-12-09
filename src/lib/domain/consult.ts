@@ -297,7 +297,8 @@ export async function knowledgeOverview(session: Session) {
       SELECT s.title, c.clause_title, c.section_kind
       FROM chunks c JOIN source_versions v ON v.id = c.source_version_id AND v.is_current
       JOIN knowledge_sources s ON s.id = v.source_id AND s.status = 'active'
-      WHERE c.clause_title IS NOT NULL AND c.section_kind IN ('coverage','exclusion','waiting_period') AND NOT c.suspicious
+      WHERE s.deleted_at IS NULL AND v.status IN ('ready','ready_with_warnings')
+        AND c.clause_title IS NOT NULL AND c.section_kind IN ('coverage','exclusion','waiting_period') AND NOT c.suspicious
       ORDER BY c.created_at DESC LIMIT 40
     `;
     return { docs: counts?.docs ?? 0, insurerCount: counts?.insurers ?? 0, insurers, titles };

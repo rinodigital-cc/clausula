@@ -4,7 +4,7 @@ import { activeOrgName, requireTenant } from "@/lib/auth/web";
 import { OrgScope, UploadDestination } from "@/ui/org";
 import { DOC_TYPES, listDocuments } from "@/lib/domain/documents";
 import { listCatalog } from "@/lib/domain/catalog";
-import { uploadAction } from "@/app/actions/admin";
+import { classifyDocumentAction, uploadAction } from "@/app/actions/admin";
 import { ActionForm } from "@/ui/ActionForm";
 import { SubmitButton } from "@/ui/client";
 import { AutoRefresh } from "@/ui/AutoRefresh";
@@ -23,6 +23,28 @@ const FILTERS: [string, string][] = [
   ["failed", "Falharam"],
   ["expired", "Vencidos"],
 ];
+
+function MetadataEvidence({ warnings }: { warnings: unknown }) {
+  if (!warnings || typeof warnings !== "object" || !("metadata_evidence" in warnings)) return null;
+  const raw = warnings.metadata_evidence;
+  if (!Array.isArray(raw)) return null;
+  const evidence = raw.filter((item): item is { kind: string; page: number; excerpt: string } =>
+    !!item && typeof item.kind === "string" && typeof item.page === "number" && typeof item.excerpt === "string"
+  ).slice(0, 30);
+  if (!evidence.length) return null;
+  const labels: Record<string, string> = { seguradora: "Seguradora", produto: "Produto", susep: "Processo SUSEP", vigencia: "Vigência" };
+  return (
+    <details style={{ marginTop: 8 }}>
+      <summary className="meta">Evidências identificadas ({evidence.length})</summary>
+      <p className="meta">Sugestões não confirmadas. Confira no PDF antes de classificar.</p>
+      <ul className="stack-sm">
+        {evidence.map((item, index) => (
+          <li key={index} className="meta">{labels[item.kind] ?? item.kind}: {item.excerpt} · página {item.page}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 export default async function AdminBiblioteca({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -115,7 +137,28 @@ export default async function AdminBiblioteca({ searchParams }: { searchParams: 
                         {d.status === "failed" && d.errorMessage ? <span className="meta" style={{ color: "var(--danger)" }}>{d.errorMessage}</span> : null}
                       </div>
                     </td>
-                    <td>{[d.insurerName, d.productName].filter(Boolean).join(" · ") || "—"}</td>
+                    <td>{[d.insurerName, d.productName].filter(Boolean).join(" · ") || "Não classificado"}<MetadataEvidence warnings={d.warnings} />
+                      {d.versionId && (d.status === "ready" || d.status === "ready_with_warnings") && catalog.length > 0 ? (
+                        <details style={{ marginTop: 8 }}>
+                          <summary className="meta">Editar classificação</summary>
+                          <ActionForm action={classifyDocumentAction} ariaLabel="Editar classificação do documento">
+                            <input type="hidden" name="corretora" value={session.orgId} />
+                            <input type="hidden" name="documento" value={d.sourceId} />
+                            <input type="hidden" name="versao" value={d.versionId} />
+                            <label>Seguradora<select className="input" name="seguradora" defaultValue={d.insurerId ?? ""} required>
+                              <option value="">Selecione</option>
+                              {catalog.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
+                            </select></label>
+                            <label>Produto<select className="input" name="produto" defaultValue={catalog.find(i => i.id === d.insurerId)?.products.find(p => p.name === d.productName)?.id ?? ""}>
+                              <option value="">Não informado</option>
+                              {catalog.map(i => <optgroup key={i.id} label={i.name}>{i.products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>)}
+                            </select></label>
+                            <label>Início da vigência<input className="input" type="date" name="vigencia_inicio" defaultValue={d.validFrom ?? ""} /></label>
+                            <label>Fim da vigência<input className="input" type="date" name="vigencia_fim" defaultValue={d.validUntil ?? ""} /></label>
+                            <SubmitButton pendingLabel="Salvando…">Salvar classificação</SubmitButton>
+                          </ActionForm>
+                        </details>
+                      ) : null}</td>
                     <td className="meta">{d.validUntil ? `até ${formatDate(d.validUntil)}` : "—"}</td>
                     <td className="meta">{d.citations30d}</td>
                     <td className="meta" style={{ whiteSpace: "nowrap" }}>{formatDateTime(d.updatedAt)}</td>

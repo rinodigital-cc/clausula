@@ -26,6 +26,14 @@ export default function PrivacidadePage() {
             Nome, e-mail, papel na corretora, perguntas feitas, respostas e avaliações. Cada corretora acessa apenas os próprios dados e
             documentos. Senhas são guardadas de forma irreversível; ninguém da equipe tem acesso a elas.
           </p>
+          <h2>Ditado por voz</h2>
+          <p>
+            O uso do microfone é opcional e depende da sua autorização. O reconhecimento de voz utiliza o serviço do navegador;
+            no Chrome, o áudio pode ser enviado aos servidores do Google para transcrição. O tratamento pelo fornecedor segue
+            suas próprias políticas de privacidade. A Vera.ia recebe o texto transcrito, que você pode revisar antes de enviar
+            a consulta. Não enviamos nem armazenamos a gravação de áudio em nossos servidores por meio deste recurso.
+            Você pode optar por digitar a pergunta e revogar a permissão do microfone nas configurações do navegador.
+          </p>
           <h2>Documentos enviados</h2>
           <p>
             Os documentos enviados por uma corretora são usados apenas para responder às consultas dela. Quem envia confirma que a
