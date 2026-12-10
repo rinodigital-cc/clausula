@@ -297,3 +297,31 @@ test("site permite o microfone para o ditado (só no próprio site)", async ({ r
   expect(policy).toContain("microphone=(self)");
   expect(policy).toContain("camera=()");
 });
+
+test("ditado mostra o texto enquanto a pessoa fala e troca pela versão final", async ({ page }) => {
+  // Reconhecimento de voz simulado: um resultado parcial e depois o final.
+  await page.addInitScript(() => {
+    class FakeRecognition {
+      lang = ""; continuous = false; interimResults = false;
+      onresult: ((e: unknown) => void) | null = null; onerror: ((e: unknown) => void) | null = null; onend: (() => void) | null = null;
+      start() {
+        const partial = Object.assign([{ transcript: "tem carência" }], { isFinal: false });
+        const final = Object.assign([{ transcript: "tem carência para roubo" }], { isFinal: true });
+        setTimeout(() => this.onresult?.({ results: [partial] }), 300);
+        setTimeout(() => { this.onresult?.({ results: [final] }); this.onend?.(); }, 1500);
+      }
+      stop() { this.onend?.(); }
+      abort() {}
+    }
+    const w = window as unknown as { SpeechRecognition: unknown; webkitSpeechRecognition: unknown };
+    w.SpeechRecognition = FakeRecognition;
+    w.webkitSpeechRecognition = FakeRecognition;
+  });
+  await login(page);
+  const field = page.locator("#pergunta");
+  await field.fill("Residencial:");
+  await page.getByRole("button", { name: "Ditar pergunta" }).click();
+  await expect(field).toHaveValue("Residencial: tem carência");
+  await expect(field).toHaveValue("Residencial: tem carência para roubo");
+  await expect(page.getByText("Revise a transcrição antes de enviar.")).toBeVisible();
+});
