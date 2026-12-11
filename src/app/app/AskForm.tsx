@@ -53,7 +53,7 @@ type VoiceRecognition = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start(): void;
@@ -75,7 +75,12 @@ const VOICE_ERRORS: Record<string, string> = {
   "aborted": "Ditado interrompido.",
 };
 
-function VoiceButton({ onText }: { onText: (text: string) => void }) {
+/**
+ * Ditado: o texto aparece no campo enquanto a pessoa fala (resultado parcial),
+ * e é substituído pela versão final quando o navegador termina de reconhecer.
+ * `onText` recebe sempre a transcrição inteira desta sessão de ditado.
+ */
+function VoiceButton({ onStart, onText }: { onStart: () => void; onText: (text: string) => void }) {
   const { pending } = useFormStatus();
   const recognition = useRef<VoiceRecognition | null>(null);
   const [listening, setListening] = useState(false);
@@ -101,13 +106,13 @@ function VoiceButton({ onText }: { onText: (text: string) => void }) {
     const r = new Recognition();
     r.lang = "pt-BR";
     r.continuous = false;
-    r.interimResults = false;
+    r.interimResults = true;
     r.onresult = (event) => {
-      const text = Array.from(event.results).map((result) => result[0]?.transcript ?? "").join(" ").trim();
-      if (text) {
-        onText(text);
-        setNotice("Revise a transcrição antes de enviar.");
-      }
+      const results = Array.from(event.results);
+      const text = results.map((result) => result[0]?.transcript ?? "").join(" ").replace(/\s+/g, " ").trim();
+      if (!text) return;
+      onText(text);
+      if (results.every((result) => result.isFinal)) setNotice("Revise a transcrição antes de enviar.");
     };
     r.onerror = (event) => setNotice(VOICE_ERRORS[event.error] ?? "Não foi possível reconhecer a voz agora. Tente de novo ou digite.");
     r.onend = () => {
@@ -116,9 +121,10 @@ function VoiceButton({ onText }: { onText: (text: string) => void }) {
     };
     recognition.current = r;
     try {
+      onStart();
       r.start();
       setListening(true);
-      setNotice("Ouvindo… O reconhecimento pode usar o serviço de voz do navegador.");
+      setNotice("Ouvindo… o texto aparece enquanto você fala (usa o serviço de voz do navegador).");
     } catch {
       recognition.current = null;
       setListening(false);
@@ -157,6 +163,7 @@ export function AskForm({
   const [state, action] = useActionState<AskState, FormData>(askAction, undefined);
   const [q, setQ] = useState(state?.question ?? "");
   const input = useRef<HTMLInputElement>(null);
+  const dictationBase = useRef("");
 
   // Atalho "/" foca o campo de pergunta (exceto quando já se está digitando)
   useEffect(() => {
@@ -203,7 +210,10 @@ export function AskForm({
             </select>
           </>
         ) : null}
-        <VoiceButton onText={(text) => setQ((previous) => (previous.trim() ? previous.trim() + " " + text : text).slice(0, 1000))} />
+        <VoiceButton
+          onStart={() => { dictationBase.current = q.trim(); }}
+          onText={(text) => setQ((dictationBase.current ? dictationBase.current + " " + text : text).slice(0, 1000))}
+        />
         <AskButton compact={compact} />
       </div>
       <PendingSteps />
