@@ -31,6 +31,8 @@ export type BrokerageInput = {
   document?: string;
   ownerEmail: string;
   ownerName?: string;
+  /** Mensagem pessoal que vai no convite (não é gravada no banco além da caixa de saída). */
+  message?: string;
   insurers: string[];
   joinAsImplementer: boolean;
 };
@@ -106,6 +108,10 @@ export async function createBrokerage(
           link: appUrl(`/convite/${token}`),
           expiresDays: INVITE_TTL_DAYS,
           invitationId: invite!.id,
+          ownerName: input.ownerName,
+          message: input.message,
+          inviterName: actor.name,
+          insurers,
         }),
       );
       return { orgId: id, emailId };

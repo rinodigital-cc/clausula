@@ -112,7 +112,7 @@ function layout(o: { preheader: string; title: string; body: string; reason: str
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.sand}" style="background:${C.sand}">
 <tr><td align="center" style="padding:32px 12px">
 <table role="presentation" class="card" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:560px;background:#FFFFFF;border-radius:16px;border:1px solid ${C.line}">
-<tr><td bgcolor="${C.wine}" style="background:${C.wine};padding:22px 32px;border-radius:16px 16px 0 0">${wordmark()}</td></tr>
+<tr><td bgcolor="${C.wine}" style="background:${C.wine};padding:22px 32px;border-radius:16px 16px 0 0">${wordmark()}<div style="margin-top:4px;font-family:Inter,'Segoe UI',Arial,sans-serif;font-size:13px;color:#E9D9CF">${esc(EMAIL_BRAND.descriptor)}</div></td></tr>
 <tr><td class="pad" style="padding:32px;font-family:Inter,'Segoe UI',Arial,sans-serif">
 <h1 style="margin:0 0 16px;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-0.4px;color:${C.wine}">${esc(o.title)}</h1>
 ${o.body}
@@ -136,35 +136,141 @@ export function expiryLabel(days: number): string {
   return days === 1 ? "1 dia" : `${days} dias`;
 }
 
+/** Primeiro nome para a saudação ("Ana Paula Souza" → "Ana"). */
+export function firstName(full?: string | null): string | null {
+  const n = (full ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().split(/\s+/)[0] ?? "";
+  return n.length >= 2 && n.length <= 40 ? n : null;
+}
+
+/** Lista curta e legível: "A, B e C" ou "A, B, C e mais 4". */
+function shortList(items: string[], max = 4): string {
+  // "e mais 1" é pior que mostrar o nome: só resume quando sobram 2 ou mais.
+  const xs = items.length === max + 1 ? items : items.slice(0, max);
+  const rest = items.length - xs.length;
+  if (rest > 0) return `${xs.join(", ")} e mais ${rest}`;
+  return xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}`;
+}
+
+/** Passos numerados com o círculo coral da plataforma (tabelas, sem imagens). */
+function steps(items: { title: string; text: string }[]): string {
+  const rows = items.map((it, i) => `<tr>
+<td valign="top" width="40" style="padding:0 12px 16px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${C.coral}" width="28" height="28" align="center" style="width:28px;height:28px;border-radius:14px;background:${C.coral};font-family:Inter,'Segoe UI',Arial,sans-serif;font-size:14px;font-weight:800;color:#FFFFFF">${i + 1}</td></tr></table></td>
+<td valign="top" style="padding:0 0 16px;font-family:Inter,'Segoe UI',Arial,sans-serif"><p style="margin:2px 0 2px;font-size:15px;font-weight:700;color:${C.wine}">${esc(it.title)}</p><p style="margin:0;font-size:14px;line-height:1.5;color:${C.muted}">${esc(it.text)}</p></td>
+</tr>`).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 8px">${rows}</table>`;
+}
+
+/**
+ * Prévia da tela de consulta: pergunta, resposta e a fonte, no visual da plataforma.
+ * É um exemplo genérico e diz isso; não usa dado de nenhuma corretora.
+ */
+function productPreview(): string {
+  const mono = "'SFMono-Regular',Menlo,Consolas,monospace";
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.sand}" style="margin:8px 0 24px;background:${C.sand};border-radius:14px">
+<tr><td style="padding:20px 20px 6px;font-family:Inter,'Segoe UI',Arial,sans-serif">
+<p style="margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${C.link}">Como a Vera responde · exemplo</p>
+<p style="margin:0 0 14px;font-size:17px;line-height:1.35;font-weight:800;letter-spacing:-0.3px;color:${C.wine}">“A cobertura de vendaval inclui danos por granizo?”</p>
+</td></tr>
+<tr><td style="padding:0 20px 20px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="background:#FFFFFF;border-radius:12px;border:1px solid ${C.line}">
+<tr><td style="padding:16px 18px;font-family:Inter,'Segoe UI',Arial,sans-serif">
+<p style="margin:0 0 10px"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#FCE7E1;font-size:12px;font-weight:700;color:${C.link}">Com base nos seus documentos</span></p>
+<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:${C.graphite}"><b>Depende do contrato.</b> A Vera lê as condições gerais da sua corretora, responde em linguagem simples e aponta o que você precisa confirmar na apólice.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td bgcolor="${C.sand}" style="padding:6px 10px;border-radius:8px;background:${C.sand};font-family:${mono};font-size:12px;color:${C.muted}">Fonte · Condições gerais · cl. 4.2 · p. 18</td>
+</tr></table>
+</td></tr></table>
+</td></tr></table>`;
+}
+
+/** Mensagem pessoal de quem cadastrou, em destaque (texto puro, sempre escapado). */
+function personalNote(message: string, from: string | null): string {
+  const lines = esc(message).replace(/\r?\n/g, "<br>");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px">
+<tr><td width="4" bgcolor="${C.coral}" style="width:4px;background:${C.coral};border-radius:2px"></td>
+<td style="padding:4px 0 4px 16px;font-family:Inter,'Segoe UI',Arial,sans-serif">
+<p style="margin:0 0 6px;font-size:15px;line-height:1.6;color:${C.graphite}">${lines}</p>
+${from ? `<p style="margin:0;font-size:13px;font-weight:700;color:${C.wine}">— ${esc(from)}</p>` : ""}
+</td></tr></table>`;
+}
+
 /** 1. Convite de corretora (responsável) e 7. reenvio do convite. */
 export function brokerageInvitationEmail(p_: {
   orgId: string; to: string; orgName: string; link: string; expiresDays: number; resend?: boolean; invitationId?: string;
+  /** Nome do responsável, se informado no cadastro. */
+  ownerName?: string | null;
+  /** Mensagem pessoal de quem cadastrou (opcional, até 600 caracteres). */
+  message?: string | null;
+  /** Nome de quem cadastrou, para assinar a mensagem pessoal. */
+  inviterName?: string | null;
+  /** Seguradoras já cadastradas para a corretora. */
+  insurers?: string[];
 }): OutgoingEmail {
-  const subject = oneLine(p_.resend ? `Novo link de acesso à ${NAME}` : `Você foi convidado para acessar a ${NAME}`);
-  const title = p_.resend ? "Seu novo link de acesso" : `Bem-vindo à ${NAME}.`;
-  const intro = p_.resend
-    ? `Geramos um novo convite para a ${p_.orgName}. O link anterior deixou de valer.`
-    : `Sua corretora foi convidada para acessar nossa plataforma de inteligência para seguros.`;
+  const nome = firstName(p_.ownerName);
+  const hello = nome ? `Olá, ${nome}!` : "Olá!";
+  const message = (p_.message ?? "").trim().slice(0, 600);
+  const inviter = (p_.inviterName ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 80) || null;
+  const insurers = (p_.insurers ?? []).map((s) => s.trim()).filter(Boolean);
+  const reason = `Você recebeu este e-mail porque este endereço foi indicado como responsável pela ${p_.orgName}.`;
   const expiry = `O link vale por ${expiryLabel(p_.expiresDays)}, funciona uma única vez e só com este e-mail (${p_.to}).`;
-  const text = `${title}
+
+  if (p_.resend) {
+    const subject = oneLine(`${nome ? `${nome}, seu` : "Seu"} novo link de acesso à ${NAME}`);
+    const intro = `Geramos um novo convite para a ${p_.orgName}. O link anterior deixou de valer.`;
+    const text = `${hello}
 
 ${intro}
-Corretora: ${p_.orgName}
 
-Para começar, defina sua senha de acesso:
+Para entrar, crie sua senha de acesso neste link:
 ${p_.link}
 
 ${expiry}
 ${SECURITY_NOTE}
-${textFooter(`Você recebeu este e-mail porque este endereço foi indicado como responsável pela ${p_.orgName}.`)}`;
+${textFooter(reason)}`;
+    const html = layout({
+      preheader: "Seu novo link para criar a senha e entrar na Vera.ia.",
+      title: "Seu novo link de acesso",
+      body: `${p(`<b>${esc(hello)}</b>`)}${p(esc(intro))}${button(p_.link, "Criar minha senha")}${small(esc(expiry))}${small(esc(SECURITY_NOTE))}`,
+      reason,
+    });
+    return { orgId: p_.orgId, to: p_.to, kind: "invitation_resend", subject, text, html, invitationId: p_.invitationId };
+  }
+
+  const subject = oneLine(`${nome ? `${nome}, a` : "A"} ${p_.orgName} já está na ${NAME}`);
+  const title = `A ${p_.orgName} já está na ${NAME}`;
+  const intro = "A Vera é a assistente que lê as condições gerais dos seguros com que sua corretora trabalha e responde suas dúvidas em segundos, sempre mostrando o trecho e a página de onde tirou a resposta.";
+  const passos = [
+    { title: "Crie sua senha", text: "Leva um minuto. Você entra como responsável pela corretora." },
+    { title: "Envie seus PDFs", text: "Condições gerais, manuais e apólices modelo das seguradoras com que você trabalha." },
+    { title: "Pergunte como falaria com um colega", text: "A Vera responde em português simples e mostra a fonte para você conferir." },
+  ];
+  const insurersLine = insurers.length ? `Já deixamos cadastradas: ${shortList(insurers)}.` : "";
+  const text = `${hello}
+
+${title}.
+
+${message ? `${message}${inviter ? `\n— ${inviter}` : ""}\n\n` : ""}${intro}
+
+Como começar:
+${passos.map((s, i) => `${i + 1}. ${s.title} — ${s.text}`).join("\n")}
+${insurersLine ? `\n${insurersLine}\n` : ""}
+Crie sua senha de acesso neste link:
+${p_.link}
+
+${expiry}
+${SECURITY_NOTE}
+${textFooter(reason)}`;
   const html = layout({
-    preheader: "Defina sua senha e comece a consultar os documentos da sua corretora.",
+    preheader: `${nome ? `${nome}, crie` : "Crie"} sua senha e comece a consultar os documentos da ${p_.orgName}.`,
     title,
-    body: `${p(esc(intro))}${p(`Corretora: <b>${esc(p_.orgName)}</b>`)}${p("Para começar, defina sua senha de acesso.")}
+    body: `${p(`<b>${esc(hello)}</b>`)}${message ? personalNote(message, inviter) : ""}${p(esc(intro))}
+${productPreview()}
+<p style="margin:0 0 8px;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${C.muted}">Como começar</p>
+${steps(passos)}${insurersLine ? small(esc(insurersLine)) : ""}
 ${button(p_.link, "Criar minha senha")}${small(esc(expiry))}${small(esc(SECURITY_NOTE))}`,
-    reason: `Você recebeu este e-mail porque este endereço foi indicado como responsável pela ${p_.orgName}.`,
+    reason,
   });
-  return { orgId: p_.orgId, to: p_.to, kind: p_.resend ? "invitation_resend" : "brokerage_invitation", subject, text, html, invitationId: p_.invitationId };
+  return { orgId: p_.orgId, to: p_.to, kind: "brokerage_invitation", subject, text, html, invitationId: p_.invitationId };
 }
 
 /** 2. Convite de usuário para uma corretora (feito por quem administra). */

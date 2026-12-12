@@ -27,7 +27,8 @@ export async function POST(request: NextRequest) {
       name,
       document: s(form, "documento") || undefined,
       ownerEmail: email,
-      ownerName: s(form, "responsavel") || undefined,
+      ownerName: s(form, "responsavel").slice(0, 120) || undefined,
+      message: s(form, "mensagem").slice(0, 600) || undefined,
       insurers: s(form, "seguradoras").split(/[\n,;]+/),
       joinAsImplementer: form.get("implantador") === "on",
     });

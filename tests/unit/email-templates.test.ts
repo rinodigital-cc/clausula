@@ -16,6 +16,7 @@ const ORG_ID = "00000000-0000-4000-8000-000000000001";
 
 const casos: Array<[string, OutgoingEmail, string]> = [
   ["convite de corretora", brokerageInvitationEmail({ orgId: ORG_ID, to: "dona@exemplo.com.br", orgName: ORG, link: LINK, expiresDays: 7 }), LINK],
+  ["convite personalizado", brokerageInvitationEmail({ orgId: ORG_ID, to: "dona@exemplo.com.br", orgName: ORG, link: LINK, expiresDays: 7, ownerName: "Ana <b> Souza", message: "Oi Ana!\nQualquer dúvida <script>x</script> me chama.", inviterName: "Marcelo <i>", insurers: ["Porto", "Tokio Marine", "Allianz", "HDI", "Mapfre", "Sompo"] }), LINK],
   ["reenvio pelo admin", brokerageInvitationEmail({ orgId: ORG_ID, to: "dona@exemplo.com.br", orgName: ORG, link: LINK, expiresDays: 7, resend: true }), LINK],
   ["convite de usuário", invitationEmail({ orgId: ORG_ID, to: "corretor@exemplo.com.br", orgName: ORG, inviterName: "Ana <b>", roleLabel: "corretor", link: LINK, expiresDays: 7 }), LINK],
   ["criação de senha", passwordResetEmail({ to: "corretor@exemplo.com.br", link: LINK, firstAccess: true }), LINK],
@@ -63,4 +64,43 @@ test("gera prévias HTML para revisão manual", () => {
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
   for (const [nome, m] of casos) writeFileSync(`${dir}/${nome.replace(/\W+/g, "-")}.html`, m.html);
+});
+
+test("convite de corretora é personalizado: nome, mensagem assinada, seguradoras e prévia da plataforma", () => {
+  const m = brokerageInvitationEmail({
+    orgId: ORG_ID, to: "ana@exemplo.com.br", orgName: "Rino Seguros", link: LINK, expiresDays: 7,
+    ownerName: "  Ana Paula Souza ", message: "Ana, preparei tudo para você.", inviterName: "Marcelo Rino",
+    insurers: ["Porto", "Tokio Marine", "Allianz", "HDI", "Mapfre", "Sompo"],
+  });
+  assert.equal(m.subject, "Ana, a Rino Seguros já está na Vera.ia");
+  for (const corpo of [m.html, m.text]) {
+    assert.ok(corpo.includes("Olá, Ana!"));
+    assert.ok(corpo.includes("Ana, preparei tudo para você."));
+    assert.ok(corpo.includes("— Marcelo Rino"));
+    assert.ok(corpo.includes("Porto, Tokio Marine, Allianz, HDI e mais 2"));
+    assert.ok(corpo.includes("Crie sua senha"));
+  }
+  assert.ok(m.html.includes("Como a Vera responde · exemplo"), "prévia da plataforma ausente");
+  assert.ok(m.html.includes("Inteligência para corretores de seguros"));
+});
+
+test("convite sem nome nem mensagem continua correto e sem buracos", () => {
+  const m = brokerageInvitationEmail({ orgId: ORG_ID, to: "a@exemplo.com.br", orgName: "Rino Seguros", link: LINK, expiresDays: 7 });
+  assert.equal(m.subject, "A Rino Seguros já está na Vera.ia");
+  assert.ok(m.html.includes("Olá!"));
+  assert.doesNotMatch(m.html + m.text, /undefined|null|Olá, !|— \n|Já deixamos cadastradas/);
+});
+
+test("mensagem pessoal e nomes nunca viram HTML", () => {
+  const m = brokerageInvitationEmail({ orgId: ORG_ID, to: "a@exemplo.com.br", orgName: "X", link: LINK, expiresDays: 7,
+    ownerName: "<img src=x onerror=alert(1)>", message: '<a href="https://golpe.example">clique</a>', inviterName: "<b>Eu</b>" });
+  assert.doesNotMatch(m.html, /<img src=x|<a href="https:\/\/golpe|<b>Eu<\/b>/);
+  assert.ok(m.html.includes("&lt;a href=&quot;https://golpe.example&quot;&gt;"));
+});
+
+test("reenvio usa o nome quando há, e nunca repete a mensagem pessoal", () => {
+  const m = brokerageInvitationEmail({ orgId: ORG_ID, to: "a@exemplo.com.br", orgName: "Rino Seguros", link: LINK, expiresDays: 7, resend: true, ownerName: "Ana", message: "segredo" });
+  assert.equal(m.subject, "Ana, seu novo link de acesso à Vera.ia");
+  assert.equal(m.kind, "invitation_resend");
+  assert.ok(!m.html.includes("segredo") && !m.text.includes("segredo"));
 });

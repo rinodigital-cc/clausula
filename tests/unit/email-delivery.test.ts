@@ -41,7 +41,7 @@ const PROVIDER = { EMAIL_TRANSPORT: "resend", RESEND_API_KEY: "SIMULACAO-SEM-VAL
 test("aceite do provedor grava id e estado 'aceito' (não 'entregue')", async () => withEnv(PROVIDER, async () => {
   globalThis.fetch = async (_url, init) => {
     const body = JSON.parse(String(init?.body));
-    assert.equal(body.from, PROVIDER.EMAIL_FROM);
+    assert.equal(body.from, '"Vera.ia" <acesso@example.test>');
     assert.equal(new Headers(init?.headers).get("Idempotency-Key"), `apoia-email-${PENDING.id}`);
     return new Response(JSON.stringify({ id: "re-simulado-123" }), { status: 200 });
   };
@@ -138,8 +138,8 @@ test("templates: assunto oficial, HTML compatível, texto simples, sem script ne
     welcomeEmail({ orgId: "o", to: "a@example.test", name: "Ana Souza", orgName: "Corretora", link }),
     passwordChangedEmail({ to: "a@example.test", recoverLink: link, when: new Date("2026-11-26T12:00:00Z") }),
   ];
-  assert.equal(all[0]!.subject, "Você foi convidado para acessar a Vera.ia");
-  assert.ok(all[0]!.html.includes("Bem-vindo à Vera.ia."));
+  assert.equal(all[0]!.subject, "A Corretora <Teste> já está na Vera.ia");
+  assert.ok(all[0]!.html.includes("A Corretora &lt;Teste&gt; já está na Vera.ia"));
   assert.ok(all[0]!.html.includes("Criar minha senha"));
   assert.ok(all[0]!.text.includes("Vera.ia — Conhecimento que dá segurança."));
   assert.ok(all[0]!.html.includes("Corretora &lt;Teste&gt;") && !all[0]!.html.includes("<Teste>"));
@@ -151,5 +151,23 @@ test("templates: assunto oficial, HTML compatível, texto simples, sem script ne
     assert.ok(!/\$\{|undefined|NaN/.test(m.html + m.text), `${m.kind}: sem placeholder vazio`);
     assert.ok(!/ApoIA|Apoia Seguro/.test(m.html + m.subject), `${m.kind}: marca atual`);
     assert.ok(!/senha:\s*\S/i.test(m.text), `${m.kind}: nunca envia senha`);
+  }
+});
+
+test("remetente sempre aparece como Vera.ia, com ou sem nome no EMAIL_FROM", async () => {
+  const { senderAddress } = await import("../../services/worker/email");
+  const saved = { f: process.env.EMAIL_FROM, n: process.env.EMAIL_FROM_NAME };
+  try {
+    delete process.env.EMAIL_FROM_NAME;
+    for (const [from, esperado] of [
+      ["contato@apoiaseguro.com.br", '"Vera.ia" <contato@apoiaseguro.com.br>'],
+      ["ApoIA Seguro <contato@apoiaseguro.com.br>", '"Vera.ia" <contato@apoiaseguro.com.br>'],
+      ['"Outro" <x@y.com.br>', '"Vera.ia" <x@y.com.br>'],
+    ]) { process.env.EMAIL_FROM = from; assert.equal(senderAddress(), esperado); }
+    process.env.EMAIL_FROM_NAME = 'Vera.ia\r\nBcc: "x"';
+    assert.equal(senderAddress(), '"Vera.iaBcc: x" <x@y.com.br>');
+  } finally {
+    if (saved.f === undefined) delete process.env.EMAIL_FROM; else process.env.EMAIL_FROM = saved.f;
+    if (saved.n === undefined) delete process.env.EMAIL_FROM_NAME; else process.env.EMAIL_FROM_NAME = saved.n;
   }
 });
