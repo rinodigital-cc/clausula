@@ -14,14 +14,16 @@
     "fixtures:pdfs": "tsx tests/fixtures/gerar-pdfs.ts",
     "typecheck": "tsc --noEmit",
     "test:isolation": "tsx tests/run-sql.ts tests/sql/isolation.sql",
-    "test:unit": "node --import tsx tests/unit/nucleo.legacy.test.ts && node --import tsx --test tests/unit/safety.test.ts tests/unit/email.test.ts tests/unit/email-delivery.test.ts tests/unit/storage.test.ts tests/unit/gemini.test.ts tests/unit/suggestions.test.ts && npm run test:auth",
+    "test:unit": "node --import tsx tests/unit/nucleo.legacy.test.ts && node --import tsx --test tests/unit/safety.test.ts tests/unit/email.test.ts tests/unit/email-delivery.test.ts tests/unit/storage.test.ts tests/unit/gemini.test.ts tests/unit/suggestions.test.ts tests/unit/followup.test.ts tests/unit/email-templates.test.ts && npm run test:auth",
     "test:integration": "NODE_ENV=test node --conditions=react-server --import tsx tests/integration/p0.ts",
     "test": "npm run typecheck && npm run test:unit && npm run test:isolation && npm run test:integration",
     "lint": "eslint . --max-warnings=0",
     "cloud:setup": "node scripts/codex-cloud.mjs setup",
     "test:e2e": "playwright test",
     "test:auth": "node --import tsx --test tests/unit/supabase-auth.test.ts",
-    "test:smoke:prod": "playwright test -c playwright.prod.config.ts"
+    "test:smoke:prod": "playwright test -c playwright.prod.config.ts",
+    "backup": "bash scripts/backup/backup.sh",
+    "backup:restore-check": "bash scripts/backup/restore-check.sh"
   },
   "engines": {
     "node": "22.x"

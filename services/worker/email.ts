@@ -34,6 +34,18 @@ export function emailProviderConfigured(): boolean {
   return !!process.env.RESEND_API_KEY || smtpConfigured();
 }
 
+/**
+ * Remetente sempre com o nome da marca: "Vera.ia <endereco@dominio>".
+ * EMAIL_FROM pode ser só o endereço ou "Nome <endereço>"; o nome exibido vem de
+ * EMAIL_FROM_NAME (padrão "Vera.ia"). Aspas e quebras de linha são removidas.
+ */
+export function senderAddress(): string {
+  const raw = (process.env.EMAIL_FROM ?? "").trim();
+  const addr = raw.match(/<([^<>\s]+@[^<>\s]+)>/)?.[1] ?? raw.match(/[^\s<>"]+@[^\s<>"]+/)?.[0] ?? raw;
+  const name = (process.env.EMAIL_FROM_NAME ?? "Vera.ia").replace(/["\\\r\n<>]+/g, "").trim() || "Vera.ia";
+  return `"${name}" <${addr}>`;
+}
+
 /** Qual provedor envia: Resend tem prioridade (tem confirmação de entrega). */
 export function emailProviderName(): "resend" | "smtp" | null {
   if (!emailProviderConfigured()) return null;
@@ -149,7 +161,7 @@ export async function dispatchEmails(sqlInput: SqlInput, limit = 20, onlyIds?: s
             const transport = await smtp(timeoutMs);
             const domain = (process.env.EMAIL_FROM ?? "").match(/@([^>\s]+)/)?.[1] ?? "localhost";
             const info = await transport.sendMail({
-              from: process.env.EMAIL_FROM,
+              from: senderAddress(),
               to: m.to_email,
               subject: m.subject,
               html: m.body_html,
@@ -186,7 +198,7 @@ export async function dispatchEmails(sqlInput: SqlInput, limit = 20, onlyIds?: s
             "Idempotency-Key": `apoia-email-${m.id}`,
           },
           body: JSON.stringify({
-            from: process.env.EMAIL_FROM,
+            from: senderAddress(),
             to: [m.to_email],
             subject: m.subject,
             html: m.body_html,
