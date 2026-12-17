@@ -48,11 +48,22 @@ export async function enqueueEmail(db: Executor, m: OutgoingEmail): Promise<stri
 
 // ------------------------------------------------------------------ marca
 
+/**
+ * Identidade Vera.ia no e-mail: mesmos valores de src/styles/tokens.css.
+ * Vinho = marca e títulos; coral escuro = ação; coral + âmbar = o símbolo em V;
+ * tons de papel/âmbar = o que vem de documento (trecho citado, fonte).
+ */
 export const EMAIL_BRAND = {
   name: "Vera.ia",
   signature: "Vera.ia — Conhecimento que dá segurança.",
+  headline: "Conhecimento que dá segurança.",
   descriptor: "Inteligência para corretores de seguros",
-  colors: { wine: "#401C28", coral: "#F26445", sand: "#F4EDE2", graphite: "#252220", muted: "#5E5650", link: "#B3401F", line: "#E6D5C8" },
+  colors: {
+    wine: "#401C28", action: "#A63829", coral: "#F26445", amber: "#F5B544",
+    sand: "#F4EDE2", soft: "#FCF7F0", graphite: "#252220", muted: "#66534D",
+    link: "#A63829", line: "#E6D5C8", accentBg: "#FAE6DC",
+    evidence: "#67402E", evidenceDot: "#A65B32", evidenceBg: "#FCF6EE", highlight: "#F9DFAA",
+  },
 } as const;
 
 const C = EMAIL_BRAND.colors;
@@ -61,6 +72,9 @@ const SIGNATURE = EMAIL_BRAND.signature;
 const DISCLAIMER =
   "A Vera.ia apoia a análise do corretor com base nos documentos da corretora e mostra a fonte; não substitui a apólice nem a seguradora.";
 const SECURITY_NOTE = `A equipe da ${NAME} nunca pede sua senha por e-mail, telefone ou mensagem.`;
+const SANS = "Inter,'Segoe UI',Helvetica,Arial,sans-serif";
+const SERIF = "Newsreader,Georgia,'Times New Roman',serif";
+const MONO = "'JetBrains Mono','SFMono-Regular',Menlo,Consolas,monospace";
 
 /** Assunto em uma linha: quebra de linha num nome não vira cabeçalho novo. */
 function oneLine(s: string): string {
@@ -76,52 +90,110 @@ function supportLine(): string | null {
   return s && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : null;
 }
 
-function wordmark(): string {
-  return `<span style="font-family:Inter,'Segoe UI',Arial,sans-serif;font-size:24px;font-weight:800;letter-spacing:-0.8px;color:${C.sand}">vera<span style="color:${C.coral}">.ia</span></span>`;
+/**
+ * Símbolo + wordmark sem imagem (imagens externas vêm bloqueadas por padrão):
+ * ladrilho vinho com o “v” coral sobre o traço âmbar, e “vera.ia” em texto vivo.
+ */
+function brandLockup(size: "md" | "sm" = "md"): string {
+  const t = size === "md" ? 34 : 24;
+  const f = size === "md" ? 22 : 16;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td width="${t}" height="${t}" align="center" valign="middle" bgcolor="${C.wine}" style="width:${t}px;height:${t}px;border-radius:${Math.round(t * 0.26)}px;background:${C.wine};border-bottom:3px solid ${C.amber};font-family:${SANS};font-size:${Math.round(t * 0.62)}px;line-height:${t - 3}px;font-weight:800;color:${C.coral}">v</td>
+<td style="padding-left:${size === "md" ? 10 : 8}px;font-family:${SANS};font-size:${f}px;line-height:1;font-weight:800;letter-spacing:-0.06em;color:${C.wine}">vera<span style="color:${C.action}">.ia</span></td>
+</tr></table>`;
 }
 
 function p(text: string): string {
-  return `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:${C.graphite}">${text}</p>`;
+  return `<p style="margin:0 0 16px;font-size:16px;line-height:1.65;color:${C.graphite}">${text}</p>`;
 }
 
 function small(text: string): string {
   return `<p style="margin:0 0 12px;font-size:13px;line-height:1.55;color:${C.muted}">${text}</p>`;
 }
 
-/** Botão "à prova de Outlook": tabela com bgcolor, sem imagens. */
-function button(href: string, label: string): string {
-  const h = esc(href);
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr>
-<td bgcolor="${C.wine}" style="border-radius:10px;background:${C.wine}">
-<a href="${h}" target="_blank" rel="noopener" style="display:inline-block;padding:14px 24px;font-family:Inter,'Segoe UI',Arial,sans-serif;font-size:16px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:10px">${esc(label)}</a>
-</td></tr></table>
-${small(`Se o botão não funcionar, copie e cole este endereço no navegador:<br><a href="${h}" style="color:${C.link};word-break:break-all">${h}</a>`)}`;
+function eyebrowLabel(text: string): string {
+  return `<p style="margin:0 0 12px;font-family:${SANS};font-size:12px;line-height:1;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${C.action}"><span style="color:${C.coral}">&#9679;</span>&nbsp; ${esc(text)}</p>`;
 }
 
-function layout(o: { preheader: string; title: string; body: string; reason: string }): string {
+function sectionLabel(text: string): string {
+  return `<p style="margin:8px 0 12px;font-family:${SANS};font-size:12px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${C.muted}">${esc(text)}</p>`;
+}
+
+/** Botão "à prova de Outlook": tabela com bgcolor, sem imagens. Ocupa a largura toda no celular. */
+function button(href: string, label: string): string {
+  const h = esc(href);
+  return `<table role="presentation" class="btn" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 16px"><tr>
+<td bgcolor="${C.action}" style="border-radius:12px;background:${C.action}">
+<a href="${h}" target="_blank" rel="noopener" style="display:inline-block;padding:15px 28px;font-family:${SANS};font-size:16px;line-height:1.2;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:12px">${esc(label)} &rarr;</a>
+</td></tr></table>
+<p style="margin:0 0 24px;font-size:12px;line-height:1.55;color:${C.muted}">Se o botão não funcionar, copie e cole no navegador:<br><a href="${h}" style="color:${C.link};word-break:break-all">${h}</a></p>`;
+}
+
+/** Caixa de avisos (validade, segurança): discreta, separada do conteúdo principal. */
+function notice(lines: string[]): string {
+  const items = lines.filter(Boolean).map((l, i) =>
+    `<p style="margin:${i ? "8px" : "0"} 0 0;font-size:13px;line-height:1.55;color:${C.muted}">${l}</p>`).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.soft}" style="margin:0 0 8px;background:${C.soft};border:1px solid ${C.line};border-radius:12px">
+<tr><td style="padding:14px 16px;font-family:${SANS}">${items}</td></tr></table>`;
+}
+
+function security(extra?: string): string {
+  return notice([extra ? esc(extra) : "", `<b style="color:${C.wine}">Segurança:</b> ${esc(SECURITY_NOTE)}`]);
+}
+
+function layout(o: { preheader: string; title: string; body: string; reason: string; eyebrow?: string }): string {
   const support = supportLine();
   return `<!doctype html>
 <html lang="pt-BR" xmlns="http://www.w3.org/1999/xhtml"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">
 <title>${esc(o.title)}</title>
-<style>@media (max-width:620px){.card{width:100%!important}.pad{padding:24px 20px!important}}</style>
+<style>
+@media (max-width:620px){
+.card{width:100%!important}
+.pad{padding:28px 22px 8px!important}
+.padx{padding-left:22px!important;padding-right:22px!important}
+.hide-sm{display:none!important}
+.h1{font-size:25px!important}
+.btn{width:100%!important}
+.btn a{display:block!important;text-align:center!important}
+}
+</style>
 </head>
 <body style="margin:0;padding:0;background:${C.sand};-webkit-text-size-adjust:100%">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.sand}">${esc(o.preheader)}</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.sand}">${esc(o.preheader)}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.sand}" style="background:${C.sand}">
-<tr><td align="center" style="padding:32px 12px">
-<table role="presentation" class="card" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:560px;background:#FFFFFF;border-radius:16px;border:1px solid ${C.line}">
-<tr><td bgcolor="${C.wine}" style="background:${C.wine};padding:22px 32px;border-radius:16px 16px 0 0">${wordmark()}<div style="margin-top:4px;font-family:Inter,'Segoe UI',Arial,sans-serif;font-size:13px;color:#E9D9CF">${esc(EMAIL_BRAND.descriptor)}</div></td></tr>
-<tr><td class="pad" style="padding:32px;font-family:Inter,'Segoe UI',Arial,sans-serif">
-<h1 style="margin:0 0 16px;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-0.4px;color:${C.wine}">${esc(o.title)}</h1>
+<tr><td align="center" style="padding:28px 12px 32px">
+
+<table role="presentation" class="card" width="580" cellpadding="0" cellspacing="0" border="0" style="width:580px;max-width:580px">
+<tr><td class="padx" style="padding:0 8px 18px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td valign="middle">${brandLockup()}</td>
+<td valign="middle" align="right" class="hide-sm" style="font-family:${SANS};font-size:12px;line-height:1.4;color:${C.muted}">${esc(EMAIL_BRAND.descriptor)}</td>
+</tr></table>
+</td></tr></table>
+
+<table role="presentation" class="card" width="580" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="width:580px;max-width:580px;background:#FFFFFF;border-radius:20px;border:1px solid ${C.line};overflow:hidden;border-collapse:separate">
+<tr><td height="4" bgcolor="${C.coral}" style="height:4px;font-size:0;line-height:0;border-radius:20px 20px 0 0;background:${C.coral};background-image:linear-gradient(90deg,${C.wine} 0%,${C.coral} 55%,${C.amber} 100%)">&nbsp;</td></tr>
+<tr><td class="pad" style="padding:40px 44px 12px;font-family:${SANS}">
+${o.eyebrow ? eyebrowLabel(o.eyebrow) : ""}<h1 class="h1" style="margin:0 0 20px;font-family:${SANS};font-size:28px;line-height:1.2;font-weight:800;letter-spacing:-0.6px;color:${C.wine}">${esc(o.title)}</h1>
 ${o.body}
-<p style="margin:24px 0 0;padding-top:16px;border-top:1px solid ${C.line};font-size:14px;line-height:1.5;color:${C.graphite}"><b>${esc(SIGNATURE)}</b></p>
+</td></tr>
+<tr><td class="padx" style="padding:8px 44px 32px;font-family:${SANS}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.line}"><tr>
+<td style="padding-top:20px;font-family:${SANS}">
+<p style="margin:0;font-size:14px;line-height:1.5;font-weight:700;color:${C.wine}">Equipe ${esc(NAME)}</p>
+<p style="margin:2px 0 0;font-size:13px;line-height:1.5;color:${C.muted}">${esc(EMAIL_BRAND.headline)}</p>
 </td></tr></table>
-<table role="presentation" width="560" class="card" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:560px">
-<tr><td style="padding:16px 8px;font-family:Inter,'Segoe UI',Arial,sans-serif;font-size:12px;line-height:1.5;color:${C.muted}">
-${esc(o.reason)}${support ? `<br>Dúvidas? Escreva para <a href="mailto:${esc(support)}" style="color:${C.link}">${esc(support)}</a>.` : ""}<br>${esc(DISCLAIMER)}
 </td></tr></table>
+
+<table role="presentation" width="580" class="card" cellpadding="0" cellspacing="0" border="0" style="width:580px;max-width:580px">
+<tr><td class="padx" style="padding:24px 8px 0;font-family:${SANS};font-size:12px;line-height:1.6;color:${C.muted}">
+<p style="margin:0 0 8px">${esc(o.reason)}${support ? ` Dúvidas? Escreva para <a href="mailto:${esc(support)}" style="color:${C.link}">${esc(support)}</a>.` : ""}</p>
+<p style="margin:0 0 16px">${esc(DISCLAIMER)}</p>
+${brandLockup("sm")}
+</td></tr></table>
+
 </td></tr></table></body></html>`;
 }
 
@@ -151,34 +223,38 @@ function shortList(items: string[], max = 4): string {
   return xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}`;
 }
 
-/** Passos numerados com o círculo coral da plataforma (tabelas, sem imagens). */
+/** Passos numerados: círculo vinho com número âmbar, como o símbolo (tabelas, sem imagens). */
 function steps(items: { title: string; text: string }[]): string {
   const rows = items.map((it, i) => `<tr>
-<td valign="top" width="40" style="padding:0 12px 16px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${C.coral}" width="28" height="28" align="center" style="width:28px;height:28px;border-radius:14px;background:${C.coral};font-family:Inter,'Segoe UI',Arial,sans-serif;font-size:14px;font-weight:800;color:#FFFFFF">${i + 1}</td></tr></table></td>
-<td valign="top" style="padding:0 0 16px;font-family:Inter,'Segoe UI',Arial,sans-serif"><p style="margin:2px 0 2px;font-size:15px;font-weight:700;color:${C.wine}">${esc(it.title)}</p><p style="margin:0;font-size:14px;line-height:1.5;color:${C.muted}">${esc(it.text)}</p></td>
+<td valign="top" width="44" style="padding:0 14px 18px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${C.wine}" width="30" height="30" align="center" valign="middle" style="width:30px;height:30px;border-radius:15px;background:${C.wine};font-family:${SANS};font-size:14px;line-height:30px;font-weight:800;color:${C.amber}">${i + 1}</td></tr></table></td>
+<td valign="top" style="padding:0 0 18px;font-family:${SANS}"><p style="margin:4px 0 3px;font-size:15px;line-height:1.35;font-weight:700;color:${C.wine}">${esc(it.title)}</p><p style="margin:0;font-size:14px;line-height:1.55;color:${C.muted}">${esc(it.text)}</p></td>
 </tr>`).join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 8px">${rows}</table>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px">${rows}</table>`;
 }
 
 /**
- * Prévia da tela de consulta: pergunta, resposta e a fonte, no visual da plataforma.
+ * Prévia da tela de consulta: pergunta, resposta, trecho citado e fonte, no visual
+ * da plataforma (coral = o que a Vera escreveu; papel/âmbar = o que está no documento).
  * É um exemplo genérico e diz isso; não usa dado de nenhuma corretora.
  */
 function productPreview(): string {
-  const mono = "'SFMono-Regular',Menlo,Consolas,monospace";
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.sand}" style="margin:8px 0 24px;background:${C.sand};border-radius:14px">
-<tr><td style="padding:20px 20px 6px;font-family:Inter,'Segoe UI',Arial,sans-serif">
-<p style="margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${C.link}">Como a Vera responde · exemplo</p>
-<p style="margin:0 0 14px;font-size:17px;line-height:1.35;font-weight:800;letter-spacing:-0.3px;color:${C.wine}">“A cobertura de vendaval inclui danos por granizo?”</p>
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.sand}" style="margin:8px 0 28px;background:${C.sand};border-radius:16px">
+<tr><td style="padding:20px 20px 4px;font-family:${SANS}">
+<p style="margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${C.action}">Como a Vera responde · exemplo</p>
+<table role="presentation" align="right" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px"><tr>
+<td bgcolor="${C.wine}" style="padding:10px 14px;border-radius:14px 14px 4px 14px;background:${C.wine};font-family:${SANS};font-size:14px;line-height:1.45;font-weight:600;color:#FFFFFF">A cobertura de vendaval inclui danos por granizo?</td>
+</tr></table>
 </td></tr>
 <tr><td style="padding:0 20px 20px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="background:#FFFFFF;border-radius:12px;border:1px solid ${C.line}">
-<tr><td style="padding:16px 18px;font-family:Inter,'Segoe UI',Arial,sans-serif">
-<p style="margin:0 0 10px"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#FCE7E1;font-size:12px;font-weight:700;color:${C.link}">Com base nos seus documentos</span></p>
-<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:${C.graphite}"><b>Depende do contrato.</b> A Vera lê as condições gerais da sua corretora, responde em linguagem simples e aponta o que você precisa confirmar na apólice.</p>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td bgcolor="${C.sand}" style="padding:6px 10px;border-radius:8px;background:${C.sand};font-family:${mono};font-size:12px;color:${C.muted}">Fonte · Condições gerais · cl. 4.2 · p. 18</td>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="background:#FFFFFF;border-radius:14px;border:1px solid ${C.line}">
+<tr><td style="padding:16px 18px 18px;font-family:${SANS}">
+<p style="margin:0 0 10px"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${C.accentBg};font-size:12px;font-weight:700;color:${C.action}">Com base nos seus documentos</span></p>
+<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:${C.graphite}"><b style="color:${C.wine}">Sim, neste contrato.</b> A Vera lê as condições gerais da sua corretora, responde em linguagem simples e mostra o trecho para você conferir.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td width="3" bgcolor="${C.evidenceDot}" style="width:3px;background:${C.evidenceDot};border-radius:2px"></td>
+<td bgcolor="${C.evidenceBg}" style="padding:10px 14px;background:${C.evidenceBg};font-family:${SERIF};font-size:15px;line-height:1.55;font-style:italic;color:${C.evidence}">“…garante os danos causados por vendaval, furacão, ciclone, tornado e <span style="background:${C.highlight};font-style:normal">queda de granizo</span>…”</td>
 </tr></table>
+<p style="margin:10px 0 0;font-family:${MONO};font-size:12px;line-height:1.4;color:${C.evidence}">Condições gerais · cl. 4.2 · p. 18</p>
 </td></tr></table>
 </td></tr></table>`;
 }
@@ -186,9 +262,9 @@ function productPreview(): string {
 /** Mensagem pessoal de quem cadastrou, em destaque (texto puro, sempre escapado). */
 function personalNote(message: string, from: string | null): string {
   const lines = esc(message).replace(/\r?\n/g, "<br>");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px">
-<tr><td width="4" bgcolor="${C.coral}" style="width:4px;background:${C.coral};border-radius:2px"></td>
-<td style="padding:4px 0 4px 16px;font-family:Inter,'Segoe UI',Arial,sans-serif">
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.soft}" style="margin:4px 0 24px;background:${C.soft};border-radius:12px">
+<tr><td width="4" bgcolor="${C.coral}" style="width:4px;background:${C.coral};border-radius:12px 0 0 12px"></td>
+<td style="padding:14px 18px;font-family:${SANS}">
 <p style="margin:0 0 6px;font-size:15px;line-height:1.6;color:${C.graphite}">${lines}</p>
 ${from ? `<p style="margin:0;font-size:13px;font-weight:700;color:${C.wine}">— ${esc(from)}</p>` : ""}
 </td></tr></table>`;
@@ -230,7 +306,8 @@ ${textFooter(reason)}`;
     const html = layout({
       preheader: "Seu novo link para criar a senha e entrar na Vera.ia.",
       title: "Seu novo link de acesso",
-      body: `${p(`<b>${esc(hello)}</b>`)}${p(esc(intro))}${button(p_.link, "Criar minha senha")}${small(esc(expiry))}${small(esc(SECURITY_NOTE))}`,
+      eyebrow: "Novo link",
+      body: `${p(`<b>${esc(hello)}</b>`)}${p(esc(intro))}${button(p_.link, "Criar minha senha")}${security(expiry)}`,
       reason,
     });
     return { orgId: p_.orgId, to: p_.to, kind: "invitation_resend", subject, text, html, invitationId: p_.invitationId };
@@ -263,11 +340,12 @@ ${textFooter(reason)}`;
   const html = layout({
     preheader: `${nome ? `${nome}, crie` : "Crie"} sua senha e comece a consultar os documentos da ${p_.orgName}.`,
     title,
+    eyebrow: "Convite",
     body: `${p(`<b>${esc(hello)}</b>`)}${message ? personalNote(message, inviter) : ""}${p(esc(intro))}
 ${productPreview()}
-<p style="margin:0 0 8px;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${C.muted}">Como começar</p>
+${sectionLabel("Como começar")}
 ${steps(passos)}${insurersLine ? small(esc(insurersLine)) : ""}
-${button(p_.link, "Criar minha senha")}${small(esc(expiry))}${small(esc(SECURITY_NOTE))}`,
+${button(p_.link, "Criar minha senha")}${security(expiry)}`,
     reason,
   });
   return { orgId: p_.orgId, to: p_.to, kind: "brokerage_invitation", subject, text, html, invitationId: p_.invitationId };
@@ -292,7 +370,8 @@ ${textFooter(`Você recebeu este e-mail porque ${p_.inviterName} convidou este e
   const html = layout({
     preheader: `Convite para a ${p_.orgName} na ${NAME}.`,
     title: `Você foi convidado para a ${p_.orgName}`,
-    body: `${p(esc(intro))}${button(p_.link, "Aceitar convite")}${small(esc(expiry))}${small(esc(SECURITY_NOTE))}`,
+    eyebrow: "Convite da equipe",
+    body: `${p(esc(intro))}${button(p_.link, "Aceitar convite")}${security(expiry)}`,
     reason: `Você recebeu este e-mail porque ${p_.inviterName} convidou este endereço para a ${p_.orgName}.`,
   });
   return { orgId: p_.orgId, to: p_.to, kind: p_.resend ? "invitation_resend" : "invitation", subject, text, html, invitationId: p_.invitationId };
@@ -320,7 +399,8 @@ ${textFooter("Você recebeu este e-mail porque houve um pedido de acesso para es
   const html = layout({
     preheader: p_.firstAccess ? "Crie sua senha para entrar na Vera.ia." : "Link para redefinir sua senha.",
     title,
-    body: `${p(esc(intro))}${button(p_.link, p_.firstAccess ? "Criar minha senha" : "Redefinir senha")}${small(esc(expiry))}${small(esc(SECURITY_NOTE))}`,
+    eyebrow: p_.firstAccess ? "Primeiro acesso" : "Segurança da conta",
+    body: `${p(esc(intro))}${button(p_.link, p_.firstAccess ? "Criar minha senha" : "Redefinir senha")}${security(expiry)}`,
     reason: "Você recebeu este e-mail porque houve um pedido de acesso para este endereço.",
   });
   return { orgId: null, to: p_.to, kind: p_.firstAccess ? "first_access" : "password_reset", subject, text, html };
@@ -334,7 +414,8 @@ export function emailConfirmationEmail(p_: { to: string; link: string; expiresHo
   const html = layout({
     preheader: "Confirme seu endereço de e-mail.",
     title: "Confirme seu e-mail",
-    body: `${p("Confirme que este endereço é seu para concluir o acesso.")}${button(p_.link, "Confirmar e-mail")}${small(esc(expiry))}`,
+    eyebrow: "Confirmação",
+    body: `${p("Confirme que este endereço é seu para concluir o acesso.")}${button(p_.link, "Confirmar e-mail")}${notice([esc(expiry)])}`,
     reason: "Você recebeu este e-mail porque este endereço foi cadastrado na Vera.ia.",
   });
   return { orgId: null, to: p_.to, kind: "email_confirmation", subject, text, html };
@@ -349,7 +430,8 @@ export function welcomeEmail(p_: { orgId: string; to: string; name: string; orgN
   const html = layout({
     preheader: "Seu acesso está ativo.",
     title: `Boas-vindas à ${NAME}`,
-    body: `${p(esc(intro))}${button(p_.link, "Entrar na Vera.ia")}${small(esc(SECURITY_NOTE))}`,
+    eyebrow: "Acesso ativo",
+    body: `${p(esc(intro))}${productPreview()}${button(p_.link, "Entrar na Vera.ia")}${security()}`,
     reason: `Você recebeu este e-mail porque concluiu o primeiro acesso na ${p_.orgName}.`,
   });
   return { orgId: p_.orgId, to: p_.to, kind: "welcome", subject, text, html };
@@ -365,7 +447,8 @@ export function passwordChangedEmail(p_: { to: string; recoverLink: string; when
   const html = layout({
     preheader: "Aviso de segurança da sua conta.",
     title: "Sua senha foi alterada",
-    body: `${p(esc(intro))}${p(esc(warn))}${button(p_.recoverLink, "Não fui eu")}`,
+    eyebrow: "Aviso de segurança",
+    body: `${p(esc(intro))}${p(esc(warn))}${button(p_.recoverLink, "Não fui eu")}${security()}`,
     reason: "Você recebeu este e-mail por segurança, após uma alteração na sua conta.",
   });
   return { orgId: null, to: p_.to, kind: "password_changed", subject, text, html };
@@ -377,6 +460,7 @@ export function gapResolvedEmail(p_: { orgId: string; to: string; question: stri
   const html = layout({
     preheader: "Uma dúvida sua foi respondida.",
     title: "Sua dúvida tem resposta",
+    eyebrow: "Nova resposta",
     body: `${p(`A dúvida <b>“${esc(p_.question)}”</b> foi respondida por quem administra a corretora e já aparece nas consultas, com a fonte.`)}${button(p_.link, "Consultar agora")}`,
     reason: "Você recebeu este e-mail porque fez esta pergunta na plataforma.",
   });
