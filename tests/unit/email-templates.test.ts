@@ -37,7 +37,8 @@ for (const [nome, m, link] of casos) {
     assert.match(m.html, /<meta charset="utf-8">/);
     // Nada que clientes de e-mail bloqueiam ou que pareça phishing.
     assert.doesNotMatch(m.html, /<script|javascript:|\son[a-z]+=|<form|<iframe/i, "conteúdo ativo no HTML");
-    assert.doesNotMatch(m.html, /<img[^>]+src="https?:/i, "imagem externa (bloqueada por padrão)");
+    // Única imagem permitida: o símbolo da marca, no próprio domínio (ver teste abaixo).
+    for (const [, src] of m.html.matchAll(/<img[^>]+src="([^"]+)"/gi)) assert.match(src!, /^https:\/\/[^/]+\/brand\/vera\/email-simbolo\.png$/, `imagem fora da marca: ${src}`);
     // Todo link é https (ou mailto) e o link de ação aparece no HTML e no texto.
     for (const [, href] of m.html.matchAll(/href="([^"]+)"/g)) assert.match(href!, /^(https:|mailto:)/, `link inseguro: ${href}`);
     assert.ok(m.html.includes(`href="${linkHtml}"`), "link de ação ausente no HTML");
@@ -80,7 +81,7 @@ test("convite de corretora é personalizado: nome, mensagem assinada, seguradora
     assert.ok(corpo.includes("Porto, Tokio Marine, Allianz, HDI e mais 2"));
     assert.ok(corpo.includes("Crie sua senha"));
   }
-  assert.ok(m.html.includes("Como a Vera responde · exemplo"), "prévia da plataforma ausente");
+  assert.ok(m.html.includes("Simulação · seguradora e documento fictícios"), "prévia da plataforma ausente");
   assert.ok(m.html.includes("Inteligência para corretores de seguros"));
 });
 
@@ -103,4 +104,19 @@ test("reenvio usa o nome quando há, e nunca repete a mensagem pessoal", () => {
   assert.equal(m.subject, "Ana, seu novo link de acesso à Vera.ia");
   assert.equal(m.kind, "invitation_resend");
   assert.ok(!m.html.includes("segredo") && !m.text.includes("segredo"));
+});
+
+test("símbolo da marca vem do próprio domínio, com tamanho, alt e ladrilho por trás", () => {
+  const antes = process.env.APP_URL;
+  try {
+    process.env.APP_URL = "https://veraia.exemplo.com.br/";
+    const m = passwordResetEmail({ to: "a@exemplo.com.br", link: LINK, firstAccess: false });
+    assert.ok(m.html.includes('src="https://veraia.exemplo.com.br/brand/vera/email-simbolo.png"'));
+    assert.match(m.html, /<td[^>]+bgcolor="#401C28"[^>]*><img src="[^"]+" width="36" height="36" alt="v"/);
+    process.env.APP_URL = "http://localhost:3000";
+    const dev = passwordResetEmail({ to: "a@exemplo.com.br", link: LINK, firstAccess: false });
+    assert.doesNotMatch(dev.html, /<img/i, "sem https, o e-mail não aponta para imagem");
+  } finally {
+    if (antes === undefined) delete process.env.APP_URL; else process.env.APP_URL = antes;
+  }
 });
