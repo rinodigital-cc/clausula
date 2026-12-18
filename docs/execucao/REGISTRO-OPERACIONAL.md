@@ -66,3 +66,14 @@ Logs em `evidencias/sprint1/final/`.
 | `vera/sprint1-registro` | este | este registro |
 
 Ordem de merge sugerida: P30 → e-mail → backup → registro. A correção de lint em `tests/unit/gemini.test.ts` é idêntica nas branches e não gera conflito.
+
+## 18/12/2026 — preparação do piloto com corretoras externas (`vera/piloto-externos`)
+
+| Item | Implementado | Validado |
+|---|---|---|
+| Privacidade reescrita (responsável, dados, IA no Vertex, fornecedores, transferência, retenção de 30 dias, cookies, direitos LGPD) e nova página `/termos` | Sim | Local: build, E2E 17/17 (rota `/termos` incluída). Texto **não** revisado por advogado |
+| Aviso de concordância com termos e privacidade no cadastro por convite | Sim | E2E 17/17 |
+| Teto diário de IA ligado por padrão (R$ 5 por corretora; `off` desliga) e preço de referência conservador (antes o custo era gravado como R$ 0 e o teto nunca disparava) | Sim | Unitários B01–B06; integração 106/106 |
+| Backup diário agendado (só roda com `BACKUP_ENABLED=true`) e passo a passo em `BACKUP.md` | Sim | Não executado no GitHub: faltam a chave e os segredos (ação do responsável) |
+
+Bateria local (banco descartável): lint OK · typecheck OK · unitários 33 + 69 + 7 · isolamento 50/50 · integração 106/106 · build OK · E2E 17/17.

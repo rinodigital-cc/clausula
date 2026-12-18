@@ -1,11 +1,13 @@
 name: Backup criptografado
-# DESLIGADO até o responsável configurar os segredos e a variável
-# BACKUP_ENABLED=true no repositório. Só leitura na origem.
-# Para agendar diariamente, descomente o bloco schedule depois do 1º teste.
+# Roda todo dia às 03:17 (Brasília), mas só faz algo quando a variável
+# BACKUP_ENABLED=true e os segredos existem no repositório (passo a passo em
+# docs/execucao/BACKUP.md, seção "Ligar o backup"). Só leitura na origem.
+# O arquivo sai cifrado com a chave pública: sem a chave privada (offline),
+# ninguém abre, nem quem baixa o artefato.
 on:
   workflow_dispatch:
-  # schedule:
-  #   - cron: "17 6 * * *" # 03:17 em Brasília
+  schedule:
+    - cron: "17 6 * * *" # 03:17 em Brasília
 
 permissions:
   contents: read

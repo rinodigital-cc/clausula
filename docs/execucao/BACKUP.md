@@ -60,17 +60,24 @@ age-keygen -o vera-backup-chave-privada.txt   # guardar offline; NÃO enviar a n
 
 ## Agendamento
 
-O arquivo `.github/workflows/backup.yml` está **desligado**: só roda com `BACKUP_ENABLED=true`, e o agendamento diário está comentado. O backup cifrado fica como artefato do GitHub Actions por 14 dias. Não usa serviço pago: Actions e artefatos cabem na cota gratuita. Hoje o backup tem ~330 KB.
+O agendamento diário (03:17, Brasília) está **ativo no arquivo** `.github/workflows/backup.yml` desde 18/12/2026, mas o trabalho só roda quando `BACKUP_ENABLED=true`. Sem isso, cada execução agendada aparece como "skipped" e não faz nada. O backup cifrado fica como artefato do GitHub Actions por 14 dias. Não usa serviço pago: Actions e artefatos cabem na cota gratuita.
 
-## O que falta (bloqueado; ação do responsável)
+Atenção: o repositório é público. O artefato pode ser baixado por qualquer conta do GitHub, por isso ele sai **cifrado** com a chave pública. Sem a chave privada (offline), o arquivo é ilegível.
+
+## Ligar o backup (cerca de 15 minutos, ação do responsável)
+
+Nenhuma senha passa pelo chat. Tudo é colado direto no GitHub.
 
 | # | Ação | Onde |
 |---|---|---|
-| 1 | Gerar o par de chaves `age` e guardar a privada offline | computador do Marcelo |
-| 2 | Criar a variável `BACKUP_AGE_RECIPIENT` com a chave pública | GitHub → Settings → Variables |
-| 3 | Criar o segredo `BACKUP_DATABASE_URL`, do **pooler em modo sessão** (porta 5432) com o usuário `postgres`, do projeto de **homologação** | Supabase → Connect; GitHub → Secrets |
-| 4 | Criar os segredos `BACKUP_SUPABASE_URL`, `BACKUP_SUPABASE_STORAGE_KEY` e a variável `BACKUP_SUPABASE_STORAGE_BUCKET` | GitHub |
-| 5 | `BACKUP_ENABLED=true`, rodar uma vez pelo botão e baixar o artefato | GitHub → Actions |
-| 6 | Rodar `restore-check` com esse artefato num Postgres local; depois descomentar o agendamento | local |
+| 1 | Instalar o `age` (`brew install age`) e rodar `age-keygen -o vera-backup-chave-privada.txt`. Guardar esse arquivo fora do computador (gerenciador de senhas ou pendrive) | Terminal do Mac |
+| 2 | Copiar a linha `public key: age1...` e criar a **variável** `BACKUP_AGE_RECIPIENT` com esse valor | GitHub → repositório → Settings → Secrets and variables → Actions → Variables |
+| 3 | No Supabase, botão **Connect** → "Session pooler" (porta 5432), usuário `postgres`. Criar o **segredo** `BACKUP_DATABASE_URL` com essa URL (com a senha do banco) | Supabase → GitHub → Secrets |
+| 4 | Criar os segredos `BACKUP_SUPABASE_URL` (URL do projeto) e `BACKUP_SUPABASE_STORAGE_KEY` (chave `service_role` / secret), e a variável `BACKUP_SUPABASE_STORAGE_BUCKET` (nome do bucket dos PDFs, o mesmo de `SUPABASE_STORAGE_BUCKET` na Vercel) | Supabase → Settings → API; GitHub |
+| 5 | Criar a variável `BACKUP_ENABLED` = `true` | GitHub → Variables |
+| 6 | Actions → "Backup criptografado" → **Run workflow**. Deve terminar verde e gerar o artefato `backup-cifrado-...` | GitHub → Actions |
+| 7 | (Recomendado) Testar a restauração uma vez com `restore-check`, num Postgres local | local |
 
-Ainda não testado: a exportação do bucket Supabase (`storage-export.mjs`, modo `supabase`), porque depende da chave real. A pasta local foi testada.
+A partir do passo 5, roda sozinho todo dia. Se uma execução falhar, o GitHub avisa por e-mail.
+
+Ainda não testado com a chave real: a exportação do bucket Supabase (`storage-export.mjs`, modo `supabase`). A pasta local foi testada. O primeiro "Run workflow" do passo 6 é essa validação.
