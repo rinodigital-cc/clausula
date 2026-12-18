@@ -48,7 +48,7 @@ Resend gratuito: 100 e-mails/dia e 3.000/mês; ao atingir, o envio pausa (não c
 
 ## Templates
 
-`src/lib/email/outbox.ts` — HTML em tabelas (Gmail/Outlook), sem JavaScript, sem imagens externas, versão em texto simples, identidade Vera.ia com os valores de `src/styles/tokens.css` (vinho `#401C28` na marca e títulos, coral escuro `#A63829` no botão e links, branco sobre ele 6,6:1; símbolo em V desenhado em tabela, sem imagem; trecho citado em tons de papel/âmbar, como na plataforma).
+`src/lib/email/outbox.ts` — HTML em tabelas (Gmail/Outlook), sem JavaScript, uma única imagem (o símbolo, no próprio domínio), versão em texto simples, identidade Vera.ia com os valores de `src/styles/tokens.css` (vinho `#401C28` na marca e títulos, coral escuro `#A63829` no botão e links, branco sobre ele 6,6:1; símbolo em V como imagem do próprio domínio (`public/brand/vera/email-simbolo.png`, só com `APP_URL` https), com ladrilho vinho e "v" coral por trás se o leitor bloquear imagens; trecho citado em tons de papel/âmbar, como na plataforma).
 
 1. Convite de corretora · 2. Convite de usuário · 3/4. Primeiro acesso / criação de senha · 5. Recuperação · 6. Confirmação de e-mail · 7. Reenvio de convite · 8. Boas-vindas · 9. Senha alterada.
 
