@@ -14,6 +14,7 @@
  * e trechos com padrão de injeção nem chegam aqui (filtrados na recuperação).
  */
 import Anthropic from "@anthropic-ai/sdk";
+import { aiPricesBrl } from "./budget";
 import {
   ESQUEMA_RESPOSTA,
   INSTRUCAO_SISTEMA,
@@ -334,8 +335,7 @@ export async function answerQuestion(input: {
   if (confidence === "strong" && downgrade) confidence = "partial";
   if (confidence === "not_found") status = "not_found";
 
-  const priceIn = Number(process.env.AI_PRICE_IN_BRL_PER_MTOK ?? "0");
-  const priceOut = Number(process.env.AI_PRICE_OUT_BRL_PER_MTOK ?? "0");
+  const { in: priceIn, out: priceOut } = aiPricesBrl();
 
   return {
     mode,

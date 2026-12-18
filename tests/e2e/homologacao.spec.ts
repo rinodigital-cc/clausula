@@ -19,7 +19,7 @@ test("saúde, páginas públicas e acesso anônimo", async ({ page, request }) =
   const health = await request.get("/api/saude");
   expect(health.status()).toBe(200);
   expect(await health.json()).toMatchObject({ ok: true, db: "ok" });
-  for (const route of ["/", "/contato", "/privacidade", "/login"]) {
+  for (const route of ["/", "/contato", "/privacidade", "/termos", "/login"]) {
     const response = await page.goto(route);
     expect(response?.status()).toBe(200);
     await expect(page.locator("h1")).toBeVisible();

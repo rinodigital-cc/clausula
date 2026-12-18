@@ -1,4 +1,5 @@
 import "server-only";
+import { dailyBudgetBrl } from "@services/ai/budget";
 import { withTenant, isUuid, type TenantSql } from "@/lib/db/client";
 import type { Session } from "@/lib/auth/session";
 import { authorize } from "@/lib/authz/policy";
@@ -15,7 +16,7 @@ import { defaultSpecialistId } from "@/lib/domain/documents";
  */
 const PER_USER_HOUR = Number(process.env.RATE_LIMIT_USER_HOUR ?? 60);
 const PER_ORG_HOUR = Number(process.env.RATE_LIMIT_ORG_HOUR ?? 600);
-const DAILY_BUDGET_BRL = Number(process.env.DAILY_BUDGET_BRL ?? 0);
+const DAILY_BUDGET_BRL = dailyBudgetBrl();
 
 export class ConsultError extends Error {
   constructor(message: string) {

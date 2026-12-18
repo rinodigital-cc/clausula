@@ -58,6 +58,11 @@ export function InviteForms({
         <input id="confirmacao" name="confirmacao" type="password" className="input" autoComplete="new-password" required />
       </div>
       {regState?.error ? <p className="alert alert-danger" role="alert">{regState.error}</p> : null}
+      <p className="help">
+        Ao criar o acesso, você concorda com os{" "}
+        <Link href="/termos" target="_blank" rel="noopener">termos de uso</Link> e a{" "}
+        <Link href="/privacidade" target="_blank" rel="noopener">política de privacidade</Link> do piloto.
+      </p>
       <SubmitButton className="btn btn-primary btn-lg btn-block" pendingLabel="Criando acesso…">Criar acesso e entrar</SubmitButton>
     </form>
   );

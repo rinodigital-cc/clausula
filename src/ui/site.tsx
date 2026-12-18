@@ -34,6 +34,7 @@ export function SiteFooter() {
             <Link href="/contato">Contato</Link>
             <Link href={`${process.env.APP_URL ?? ""}/login`}>Entrar</Link>
             <Link href="/privacidade">Privacidade</Link>
+            <Link href="/termos">Termos de uso</Link>
           </nav>
         </div>
         <p style={{ fontSize: "var(--text-xs)", color: "#bfaea4", maxWidth: "80ch" }}>
