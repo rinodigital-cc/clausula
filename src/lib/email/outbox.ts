@@ -61,7 +61,8 @@ export const EMAIL_BRAND = {
   colors: {
     wine: "#401C28", action: "#A63829", coral: "#F26445", amber: "#F5B544",
     sand: "#F4EDE2", soft: "#FCF7F0", graphite: "#252220", muted: "#66534D",
-    link: "#A63829", line: "#E6D5C8", accentBg: "#FAE6DC",
+    link: "#A63829", line: "#E6D5C8", accentBg: "#FAE6DC", sunken: "#F4E5D4",
+    warnBg: "#FFF4DC", warnInk: "#5A3A00",
     evidence: "#67402E", evidenceDot: "#A65B32", evidenceBg: "#FCF6EE", highlight: "#F9DFAA",
   },
 } as const;
@@ -91,15 +92,29 @@ function supportLine(): string | null {
 }
 
 /**
- * Símbolo + wordmark sem imagem (imagens externas vêm bloqueadas por padrão):
- * ladrilho vinho com o “v” coral sobre o traço âmbar, e “vera.ia” em texto vivo.
+ * Endereço do símbolo em V (PNG 3x em public/brand/vera). Só existe quando
+ * APP_URL é https: em desenvolvimento o e-mail usa o ladrilho em texto.
+ */
+function symbolUrl(): string | null {
+  const base = (process.env.APP_URL ?? "").trim().replace(/\/$/, "");
+  return /^https:\/\/[^\s"'<>]+$/.test(base) ? `${base}/brand/vera/email-simbolo.png` : null;
+}
+
+/**
+ * Assinatura da marca: símbolo em V + “vera.ia” em texto vivo (Inter 750,
+ * “.ia” em coral escuro). O símbolo é imagem do próprio domínio; se o leitor
+ * bloquear imagens, fica o ladrilho vinho com o “v” coral no mesmo lugar.
  */
 function brandLockup(size: "md" | "sm" = "md"): string {
-  const t = size === "md" ? 34 : 24;
-  const f = size === "md" ? 22 : 16;
+  const t = size === "md" ? 36 : 24;
+  const f = size === "md" ? 24 : 16;
+  const src = symbolUrl();
+  const tile = src
+    ? `<td width="${t}" height="${t}" valign="middle" bgcolor="${C.wine}" style="width:${t}px;height:${t}px;border-radius:${Math.round(t * 0.22)}px;background:${C.wine}"><img src="${esc(src)}" width="${t}" height="${t}" alt="v" style="display:block;width:${t}px;height:${t}px;border:0;border-radius:${Math.round(t * 0.22)}px;font-family:${SANS};font-size:${Math.round(t * 0.6)}px;font-weight:800;line-height:${t}px;text-align:center;color:${C.coral}"></td>`
+    : `<td width="${t}" height="${t}" align="center" valign="middle" bgcolor="${C.wine}" style="width:${t}px;height:${t}px;border-radius:${Math.round(t * 0.22)}px;background:${C.wine};font-family:${SANS};font-size:${Math.round(t * 0.62)}px;line-height:${t}px;font-weight:800;color:${C.coral}">v</td>`;
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td width="${t}" height="${t}" align="center" valign="middle" bgcolor="${C.wine}" style="width:${t}px;height:${t}px;border-radius:${Math.round(t * 0.26)}px;background:${C.wine};border-bottom:3px solid ${C.amber};font-family:${SANS};font-size:${Math.round(t * 0.62)}px;line-height:${t - 3}px;font-weight:800;color:${C.coral}">v</td>
-<td style="padding-left:${size === "md" ? 10 : 8}px;font-family:${SANS};font-size:${f}px;line-height:1;font-weight:800;letter-spacing:-0.06em;color:${C.wine}">vera<span style="color:${C.action}">.ia</span></td>
+${tile}
+<td style="padding-left:${size === "md" ? 10 : 8}px;font-family:${SANS};font-size:${f}px;line-height:1;font-weight:750;letter-spacing:-0.06em;color:${C.wine}">vera<span style="color:${C.action}">.ia</span></td>
 </tr></table>`;
 }
 
@@ -112,7 +127,7 @@ function small(text: string): string {
 }
 
 function eyebrowLabel(text: string): string {
-  return `<p style="margin:0 0 12px;font-family:${SANS};font-size:12px;line-height:1;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${C.action}"><span style="color:${C.coral}">&#9679;</span>&nbsp; ${esc(text)}</p>`;
+  return `<p style="margin:0 0 12px;font-family:${SANS};font-size:12px;line-height:1;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${C.action}"><span style="color:${C.action}">&#9679;</span>&nbsp;${esc(text)}</p>`;
 }
 
 function sectionLabel(text: string): string {
@@ -123,7 +138,7 @@ function sectionLabel(text: string): string {
 function button(href: string, label: string): string {
   const h = esc(href);
   return `<table role="presentation" class="btn" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 16px"><tr>
-<td bgcolor="${C.action}" style="border-radius:12px;background:${C.action}">
+<td bgcolor="${C.action}" style="border-radius:12px;background:${C.action};box-shadow:0 10px 22px -10px rgba(166,56,41,0.85)">
 <a href="${h}" target="_blank" rel="noopener" style="display:inline-block;padding:15px 28px;font-family:${SANS};font-size:16px;line-height:1.2;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:12px">${esc(label)} &rarr;</a>
 </td></tr></table>
 <p style="margin:0 0 24px;font-size:12px;line-height:1.55;color:${C.muted}">Se o botão não funcionar, copie e cole no navegador:<br><a href="${h}" style="color:${C.link};word-break:break-all">${h}</a></p>`;
@@ -173,10 +188,9 @@ function layout(o: { preheader: string; title: string; body: string; reason: str
 </tr></table>
 </td></tr></table>
 
-<table role="presentation" class="card" width="580" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="width:580px;max-width:580px;background:#FFFFFF;border-radius:20px;border:1px solid ${C.line};overflow:hidden;border-collapse:separate">
-<tr><td height="4" bgcolor="${C.coral}" style="height:4px;font-size:0;line-height:0;border-radius:20px 20px 0 0;background:${C.coral};background-image:linear-gradient(90deg,${C.wine} 0%,${C.coral} 55%,${C.amber} 100%)">&nbsp;</td></tr>
+<table role="presentation" class="card" width="580" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="width:580px;max-width:580px;background:#FFFFFF;border-radius:22px;border:1px solid ${C.line};overflow:hidden;border-collapse:separate;box-shadow:0 14px 34px -22px rgba(64,28,40,0.35)">
 <tr><td class="pad" style="padding:40px 44px 12px;font-family:${SANS}">
-${o.eyebrow ? eyebrowLabel(o.eyebrow) : ""}<h1 class="h1" style="margin:0 0 20px;font-family:${SANS};font-size:28px;line-height:1.2;font-weight:800;letter-spacing:-0.6px;color:${C.wine}">${esc(o.title)}</h1>
+${o.eyebrow ? eyebrowLabel(o.eyebrow) : ""}<h1 class="h1" style="margin:0 0 20px;font-family:${SANS};font-size:30px;line-height:1.15;font-weight:700;letter-spacing:-0.035em;color:${C.wine}">${esc(o.title)}</h1>
 ${o.body}
 </td></tr>
 <tr><td class="padx" style="padding:8px 44px 32px;font-family:${SANS}">
@@ -232,29 +246,33 @@ function steps(items: { title: string; text: string }[]): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px">${rows}</table>`;
 }
 
+/** Selo em pílula (como os da plataforma): ponto + texto. */
+function chip(text: string, o: { mono?: boolean; bg: string; color: string; dot?: string }): string {
+  return `<span style="display:inline-block;margin:0 6px 6px 0;padding:5px 11px;border-radius:999px;background:${o.bg};font-family:${o.mono ? MONO : SANS};font-size:12px;line-height:1.3;font-weight:${o.mono ? 400 : 600};color:${o.color}">${o.dot ? `<span style="color:${o.dot}">&#9679;</span>&nbsp;` : ""}${text}</span>`;
+}
+
 /**
- * Prévia da tela de consulta: pergunta, resposta, trecho citado e fonte, no visual
- * da plataforma (coral = o que a Vera escreveu; papel/âmbar = o que está no documento).
- * É um exemplo genérico e diz isso; não usa dado de nenhuma corretora.
+ * Prévia da consulta, igual à simulação do site: pergunta, alerta de exclusão
+ * em âmbar, resumo da IA (coral) e o trecho do documento com a fonte (papel/grifo).
+ * Seguradora e documento são fictícios, e o rótulo diz isso.
  */
 function productPreview(): string {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.sand}" style="margin:8px 0 28px;background:${C.sand};border-radius:16px">
-<tr><td style="padding:20px 20px 4px;font-family:${SANS}">
-<p style="margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${C.action}">Como a Vera responde · exemplo</p>
-<table role="presentation" align="right" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px"><tr>
-<td bgcolor="${C.wine}" style="padding:10px 14px;border-radius:14px 14px 4px 14px;background:${C.wine};font-family:${SANS};font-size:14px;line-height:1.45;font-weight:600;color:#FFFFFF">A cobertura de vendaval inclui danos por granizo?</td>
-</tr></table>
-</td></tr>
-<tr><td style="padding:0 20px 20px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="background:#FFFFFF;border-radius:14px;border:1px solid ${C.line}">
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 28px">
+<tr><td style="padding:0 0 10px;font-family:${SANS};font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${C.muted}">Simulação · seguradora e documento fictícios</td></tr>
+<tr><td>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="background:#FFFFFF;border:1px solid ${C.line};border-radius:18px;overflow:hidden;border-collapse:separate">
+<tr><td style="padding:16px 18px;border-bottom:1px solid ${C.line};font-family:${SANS};font-size:15px;line-height:1.45;font-weight:600;color:${C.wine}">O residencial cobre queima de aparelho por oscilação de energia?</td></tr>
 <tr><td style="padding:16px 18px 18px;font-family:${SANS}">
-<p style="margin:0 0 10px"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${C.accentBg};font-size:12px;font-weight:700;color:${C.action}">Com base nos seus documentos</span></p>
-<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:${C.graphite}"><b style="color:${C.wine}">Sim, neste contrato.</b> A Vera lê as condições gerais da sua corretora, responde em linguagem simples e mostra o trecho para você conferir.</p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-<td width="3" bgcolor="${C.evidenceDot}" style="width:3px;background:${C.evidenceDot};border-radius:2px"></td>
-<td bgcolor="${C.evidenceBg}" style="padding:10px 14px;background:${C.evidenceBg};font-family:${SERIF};font-size:15px;line-height:1.55;font-style:italic;color:${C.evidence}">“…garante os danos causados por vendaval, furacão, ciclone, tornado e <span style="background:${C.highlight};font-style:normal">queda de granizo</span>…”</td>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.warnBg}" style="margin:0 0 14px;background:${C.warnBg};border-radius:12px"><tr>
+<td style="padding:10px 14px;font-family:${SANS};font-size:13px;line-height:1.5;color:${C.warnInk}"><b>&#9888; Exclusão:</b> aparelhos com mais de 10 anos de fabricação.</td>
 </tr></table>
-<p style="margin:10px 0 0;font-family:${MONO};font-size:12px;line-height:1.4;color:${C.evidence}">Condições gerais · cl. 4.2 · p. 18</p>
+<p style="margin:0 0 10px">${chip("Resumo da IA · confira nas fontes", { bg: C.accentBg, color: C.action, dot: C.action })}</p>
+<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:${C.wine}">Sim, desde que a apólice tenha a cobertura adicional de <b>Danos Elétricos</b>. A cobertura básica não inclui esse risco.</p>
+<p style="margin:0 0 8px;font-size:12px;font-weight:600;color:${C.evidence}"><span style="color:${C.evidenceDot}">&#9679;</span>&nbsp;Fonte: o que está escrito no documento</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.evidenceBg}" style="margin:0 0 12px;background:${C.evidenceBg};border-radius:12px"><tr>
+<td style="padding:12px 16px;font-family:${SERIF};font-size:15px;line-height:1.6;color:${C.graphite}">“7.2 Estão cobertos os danos causados a aparelhos elétricos e eletrônicos por <span style="background:${C.highlight};padding:0 2px">variação de tensão, curto-circuito ou descarga elétrica</span>, desde que contratada a cobertura adicional…”</td>
+</tr></table>
+${chip("CG Seguradora Aurora · Residencial v4", { mono: true, bg: C.sunken, color: C.evidence, dot: C.evidenceDot })}${chip("cláusula 7.2 · p. 18", { mono: true, bg: C.sunken, color: C.evidence })}
 </td></tr></table>
 </td></tr></table>`;
 }
