@@ -1,0 +1,41 @@
+name: Verificador do site
+
+# A cada 6 horas abre o diagnóstico da Vera.ia. Serve para duas coisas:
+# 1. Manter o banco do Supabase gratuito em uso: ele pausa depois de uma
+#    semana com pouca atividade (foi o que derrubou o site em 25/12/2026).
+#    O diagnóstico faz uma consulta real ao banco.
+# 2. Alarme: se o site ou o banco estiverem fora depois de 3 tentativas, o
+#    trabalho falha e o GitHub avisa por e-mail quem cuida do repositório.
+# Só lê; não altera nada. Sem custo (Actions em repositório público).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verificador
+  cancel-in-progress: false
+
+jobs:
+  saude:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      URL: https://veraia.apoiaseguro.com.br/api/saude
+    steps:
+      - name: Abrir o diagnóstico (até 3 tentativas)
+        run: |
+          for tentativa in 1 2 3; do
+            corpo=$(curl -fsS --max-time 30 "$URL" || true)
+            echo "tentativa $tentativa: $corpo"
+            if echo "$corpo" | grep -q '"ok":true' && echo "$corpo" | grep -q '"db":"ok"'; then
+              echo "Site e banco no ar."
+              exit 0
+            fi
+            sleep 60
+          done
+          echo "::error::A Vera.ia não respondeu ok depois de 3 tentativas. Se o banco estiver pausado, reative em supabase.com/dashboard (Restore project)."
+          exit 1
